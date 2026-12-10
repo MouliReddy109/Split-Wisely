@@ -14,7 +14,9 @@ public static class DatabaseSeeder
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<ApplicationRole>>();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-        await db.Database.EnsureCreatedAsync();
+        //await db.Database.EnsureCreatedAsync();
+        await db.Database.MigrateAsync();
+
 
         foreach (var (code, module, desc) in AppPermissions.All)
         {

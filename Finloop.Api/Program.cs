@@ -20,6 +20,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Npgsql.EntityFrameworkCore.PostgreSQL;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -40,10 +41,24 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddSingleton<IDateTimeService, DateTimeService>();
 builder.Services.AddScoped<AuditableEntityInterceptor>();
 
+//builder.Services.AddDbContext<AppDbContext>((sp, options) =>
+//{
+//    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"), sql => sql.EnableRetryOnFailure(maxRetryCount: 3));
+//    options.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>());
+//});
 builder.Services.AddDbContext<AppDbContext>((sp, options) =>
 {
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"), sql => sql.EnableRetryOnFailure(maxRetryCount: 3));
-    options.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>());
+    var connectionString = builder.Configuration
+        .GetConnectionString("DefaultConnection");
+
+    options.UseNpgsql(
+        connectionString,
+        npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3)
+    );
+
+    options.AddInterceptors(
+        sp.GetRequiredService<AuditableEntityInterceptor>()
+    );
 });
 
 builder.Services.AddIdentity<ApplicationUser, ApplicationRole>(options =>
@@ -133,7 +148,9 @@ builder.Services.AddCors(opt => opt.AddPolicy("DefaultCors", p =>
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
-builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("sqlserver");
+//builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("sqlserver");
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<AppDbContext>("postgresql");
 builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

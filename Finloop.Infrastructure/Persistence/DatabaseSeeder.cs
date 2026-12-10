@@ -1,0 +1,57 @@
+using Finloop.Domain.Constants;
+using Finloop.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+namespace Finloop.Infrastructure.Persistence;
+
+public static class DatabaseSeeder
+{
+    public static async Task SeedAsync(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<ApplicationRole>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+        await db.Database.EnsureCreatedAsync();
+
+        foreach (var (code, module, desc) in AppPermissions.All)
+        {
+            if (!await db.Permissions.AnyAsync(p => p.Code == code))
+                db.Permissions.Add(new Permission { Code = code, Module = module, Description = desc });
+        }
+        await db.SaveChangesAsync();
+
+        if (!await roleManager.RoleExistsAsync("Admin")) await roleManager.CreateAsync(new ApplicationRole { Name = "Admin", Description = "System Administrator" });
+        if (!await roleManager.RoleExistsAsync("User")) await roleManager.CreateAsync(new ApplicationRole { Name = "User", Description = "Standard App User" });
+
+        var adminRole = await roleManager.FindByNameAsync("Admin");
+        var userRole = await roleManager.FindByNameAsync("User");
+        var allPermissions = await db.Permissions.ToListAsync();
+
+        if (adminRole != null)
+        {
+            foreach (var perm in allPermissions)
+                if (!await db.RolePermissions.AnyAsync(rp => rp.RoleId == adminRole.Id && rp.PermissionId == perm.Id))
+                    db.RolePermissions.Add(new RolePermission { RoleId = adminRole.Id, PermissionId = perm.Id });
+        }
+
+        var userPermCodes = new[] { AppPermissions.ExpensesRead, AppPermissions.ExpensesWrite, AppPermissions.RecurringManage, AppPermissions.GroupsManage, AppPermissions.AuditRead };
+        if (userRole != null)
+        {
+            foreach (var perm in allPermissions.Where(p => userPermCodes.Contains(p.Code)))
+                if (!await db.RolePermissions.AnyAsync(rp => rp.RoleId == userRole.Id && rp.PermissionId == perm.Id))
+                    db.RolePermissions.Add(new RolePermission { RoleId = userRole.Id, PermissionId = perm.Id });
+        }
+        await db.SaveChangesAsync();
+
+        const string adminEmail = "admin@finloop.app";
+        if (await userManager.FindByEmailAsync(adminEmail) == null)
+        {
+            var admin = new ApplicationUser { UserName = adminEmail, Email = adminEmail, FullName = "Finloop Admin", EmailConfirmed = true, IsActive = true };
+            var res = await userManager.CreateAsync(admin, "Admin@123456!");
+            if (res.Succeeded) await userManager.AddToRoleAsync(admin, "Admin");
+        }
+    }
+}

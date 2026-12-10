@@ -1,0 +1,29 @@
+namespace Finloop.Application.DTOs;
+
+public record RegisterRequest(string FullName, string Email, string Password, string DefaultCurrency = "INR");
+public record LoginRequest(string Email, string Password, string? DeviceInfo = null);
+public record RefreshTokenRequest(string RefreshToken, string? DeviceInfo = null);
+public record LogoutRequest(string RefreshToken);
+public record VerifyEmailRequest(string Email, string Code);
+public record ResendVerificationRequest(string Email);
+public record ForgotPasswordRequest(string Email);
+public record ResetPasswordRequest(string Email, string Code, string NewPassword);
+public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+public record VerifyOtpRequest(string Email, string Purpose, string Code);
+
+public record AuthTokensDto(string AccessToken, DateTime AccessTokenExpiresAt, string RefreshToken, DateTime RefreshTokenExpiresAt, UserProfileDto User);
+public record UserProfileDto(Guid Id, string FullName, string Email, bool EmailConfirmed, string DefaultCurrency, string? AvatarUrl, bool IsActive, IList<string> Roles, IList<string> Permissions, DateTime CreatedAt);
+public record UpdateProfileRequest(string FullName, string DefaultCurrency, string? AvatarUrl);
+public record RequestEmailChangeDto(string NewEmail, string CurrentPassword);
+public record ConfirmEmailChangeDto(string Code);
+public record CreateRoleRequest(string Name, string Description);
+public record CreatePermissionRequest(string Code, string Module, string Description);
+public record AssignRoleRequest(Guid UserId, string RoleName);
+public record AssignPermissionsRequest(Guid RoleId, List<string> PermissionCodes);
+public record SessionDto(Guid Id, string DeviceInfo, string IpAddress, DateTime CreatedAt, DateTime ExpiresAt, bool IsActive);
+
+public record ExpenseSplitDto(Guid UserId, long OwedPaise, long PaidPaise);
+public record CreateExpenseRequest(Guid? GroupId, Guid PaidByUserId, string Title, string Category, long AmountPaise, string Currency, DateTime ExpenseDate, string? Notes, List<ExpenseSplitDto>? Splits);
+public record CreateRecurringRequest(Guid? GroupId, string Title, string Category, long AmountPaise, string Currency, bool IsVariableAmount, string Frequency, DateTime NextDueDate, int? TotalInstallments);
+public record MarkPaidRequest(long? OverrideAmountPaise, DateTime? PaidDate);
+public record CreateGroupRequest(string Name, string Type, List<Guid> MemberIds, DateTime? SettleUpDate, bool SimplifyDebts = true);

@@ -1,0 +1,99 @@
+using Finloop.Domain.Common;
+namespace Finloop.Domain.Entities;
+
+public class Group : BaseAuditableEntity
+{
+    public string Name { get; set; } = string.Empty;
+    public string Type { get; set; } = "trip";
+    public DateTime? SettleUpDate { get; set; }
+    public bool SimplifyDebts { get; set; } = true;
+    public bool IsLocked { get; set; } = false;
+    public ICollection<GroupMember> Members { get; set; } = new List<GroupMember>();
+    public ICollection<Expense> Expenses { get; set; } = new List<Expense>();
+}
+
+public class GroupMember
+{
+    public Guid GroupId { get; set; }
+    public Group Group { get; set; } = null!;
+    public Guid UserId { get; set; }
+    public ApplicationUser User { get; set; } = null!;
+    public string Role { get; set; } = "member";
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class Expense : BaseAuditableEntity
+{
+    public Guid? GroupId { get; set; }
+    public Group? Group { get; set; }
+    public Guid PaidByUserId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Category { get; set; } = "Other";
+    public long AmountPaise { get; set; }
+    public string Currency { get; set; } = "INR";
+    public DateTime ExpenseDate { get; set; } = DateTime.UtcNow;
+    public string? Notes { get; set; }
+    public ICollection<ExpenseSplit> Splits { get; set; } = new List<ExpenseSplit>();
+}
+
+public class ExpenseSplit
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ExpenseId { get; set; }
+    public Expense Expense { get; set; } = null!;
+    public Guid UserId { get; set; }
+    public long OwedPaise { get; set; }
+    public long PaidPaise { get; set; }
+}
+
+public class RecurringPayment : BaseAuditableEntity
+{
+    public Guid UserId { get; set; }
+    public Guid? GroupId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Category { get; set; } = "Bills & Utilities";
+    public long AmountPaise { get; set; }
+    public string Currency { get; set; } = "INR";
+    public bool IsVariableAmount { get; set; } = false;
+    public string Frequency { get; set; } = "monthly";
+    public DateTime NextDueDate { get; set; }
+    public int? TotalInstallments { get; set; }
+    public int PaidInstallments { get; set; } = 0;
+    public bool IsActive { get; set; } = true;
+}
+
+public class Settlement : BaseAuditableEntity
+{
+    public Guid? GroupId { get; set; }
+    public Guid FromUserId { get; set; }
+    public Guid ToUserId { get; set; }
+    public long AmountPaise { get; set; }
+    public string Currency { get; set; } = "INR";
+    public DateTime SettledAt { get; set; } = DateTime.UtcNow;
+}
+
+public class ActivityLog
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public Guid? GroupId { get; set; }
+    public Guid? ExpenseId { get; set; }
+    public string Action { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Subtitle { get; set; } = string.Empty;
+    public long? AmountPaise { get; set; }
+    public string Currency { get; set; } = "INR";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class IdempotencyRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string IdempotencyKey { get; set; } = string.Empty;
+    public Guid UserId { get; set; }
+    public string RequestPath { get; set; } = string.Empty;
+    public int StatusCode { get; set; }
+    public string ResponseBody { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime ExpiresAt { get; set; }
+}

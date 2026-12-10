@@ -1,0 +1,123 @@
+using Asp.Versioning;
+using Finloop.Api.Authorization;
+using Finloop.Application.Common;
+using Finloop.Application.DTOs;
+using Finloop.Application.Interfaces;
+using Finloop.Domain.Constants;
+using Finloop.Domain.Entities;
+using Finloop.Domain.Exceptions;
+using Finloop.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Finloop.Api.Controllers;
+
+[Authorize]
+[ApiController]
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/recurring")]
+public class RecurringController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly ICurrentUserService _currentUser;
+    public RecurringController(AppDbContext db, ICurrentUserService currentUser) { _db = db; _currentUser = currentUser; }
+
+    [HttpGet]
+    [HasPermission(AppPermissions.RecurringManage)]
+    public async Task<IActionResult> GetAll()
+    {
+        var uid = _currentUser.UserId!.Value;
+        var items = await _db.RecurringPayments.Where(r => r.UserId == uid && r.IsActive).OrderBy(r => r.NextDueDate).ToListAsync();
+        return Ok(ApiResponse<List<RecurringPayment>>.Ok(items));
+    }
+
+    [HttpPost]
+    [HasPermission(AppPermissions.RecurringManage)]
+    public async Task<IActionResult> Create(CreateRecurringRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var item = new RecurringPayment
+        {
+            UserId = uid, GroupId = req.GroupId, Title = req.Title.Trim(), Category = req.Category,
+            AmountPaise = req.AmountPaise, Currency = req.Currency.ToUpperInvariant(), IsVariableAmount = req.IsVariableAmount,
+            Frequency = req.Frequency.ToLowerInvariant(), NextDueDate = req.NextDueDate, TotalInstallments = req.TotalInstallments
+        };
+        _db.RecurringPayments.Add(item);
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<RecurringPayment>.Ok(item, "Recurring bill/EMI created"));
+    }
+
+    [HttpPost("{id:guid}/mark-paid")]
+    [HasPermission(AppPermissions.RecurringManage)]
+    public async Task<IActionResult> MarkPaid(Guid id, [FromBody] MarkPaidRequest? req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var item = await _db.RecurringPayments.FirstOrDefaultAsync(r => r.Id == id && r.UserId == uid) ?? throw new NotFoundException("Recurring payment not found.");
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var paidAmount = req?.OverrideAmountPaise ?? item.AmountPaise;
+        var expense = new Expense
+        {
+            GroupId = item.GroupId, PaidByUserId = uid, Title = item.Title, Category = item.Category,
+            AmountPaise = paidAmount, Currency = item.Currency, ExpenseDate = req?.PaidDate ?? DateTime.UtcNow, Notes = "Paid via Bills & EMIs"
+        };
+        _db.Expenses.Add(expense);
+
+        item.PaidInstallments += 1;
+        item.NextDueDate = item.Frequency switch
+        {
+            "weekly" => item.NextDueDate.AddDays(7),
+            "quarterly" => item.NextDueDate.AddMonths(3),
+            "yearly" => item.NextDueDate.AddYears(1),
+            _ => item.NextDueDate.AddMonths(1)
+        };
+        if (item.TotalInstallments.HasValue && item.PaidInstallments >= item.TotalInstallments.Value) item.IsActive = false;
+
+        _db.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = uid, GroupId = item.GroupId, ExpenseId = expense.Id, Action = "expense_added",
+            Title = item.Title, Subtitle = "Recurring bill / EMI paid", AmountPaise = paidAmount, Currency = item.Currency
+        });
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Ok(ApiResponse<object>.Ok(new { recurring = item, expense }, "Marked as paid"));
+    }
+}
+
+[Authorize]
+[ApiController]
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/groups")]
+public class GroupsController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly ICurrentUserService _currentUser;
+    public GroupsController(AppDbContext db, ICurrentUserService currentUser) { _db = db; _currentUser = currentUser; }
+
+    [HttpGet]
+    [HasPermission(AppPermissions.GroupsManage)]
+    public async Task<IActionResult> GetMyGroups()
+    {
+        var uid = _currentUser.UserId!.Value;
+        var groups = await _db.Groups.Include(g => g.Members).Where(g => g.Members.Any(m => m.UserId == uid)).OrderByDescending(g => g.CreatedAt).ToListAsync();
+        return Ok(ApiResponse<List<Group>>.Ok(groups));
+    }
+
+    [HttpPost]
+    [HasPermission(AppPermissions.GroupsManage)]
+    public async Task<IActionResult> Create(CreateGroupRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var memberIds = req.MemberIds.Append(uid).Distinct().ToList();
+        var group = new Group
+        {
+            Name = req.Name.Trim(), Type = req.Type, SettleUpDate = req.SettleUpDate, SimplifyDebts = req.SimplifyDebts,
+            Members = memberIds.Select(mId => new GroupMember { UserId = mId, Role = mId == uid ? "admin" : "member" }).ToList()
+        };
+        _db.Groups.Add(group);
+        _db.ActivityLogs.Add(new ActivityLog { UserId = uid, GroupId = group.Id, Action = "group_created", Title = group.Name, Subtitle = $"Created group with {memberIds.Count} member(s)" });
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<Group>.Ok(group, "Group created"));
+    }
+}

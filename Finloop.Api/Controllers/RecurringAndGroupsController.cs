@@ -117,8 +117,35 @@ public class GroupsController : ControllerBase
     public async Task<IActionResult> GetMyGroups()
     {
         var uid = _currentUser.UserId!.Value;
-        var groups = await _db.Groups.Include(g => g.Members).Where(g => g.Members.Any(m => m.UserId == uid)).OrderByDescending(g => g.CreatedAt).ToListAsync();
-        return Ok(ApiResponse<List<Group>>.Ok(groups));
+        var groups = await _db.Groups
+            .AsNoTracking()
+            .Where(g => g.Members.Any(m => m.UserId == uid))
+            .OrderByDescending(g => g.CreatedAt)
+            .Select(g => new
+            {
+                g.Id,
+                g.Name,
+                g.Type,
+                g.SettleUpDate,
+                g.SimplifyDebts,
+                g.IsLocked,
+                g.CreatedAt,
+                Members = g.Members
+                    .OrderBy(m => m.JoinedAt)
+                    .Select(m => new
+                    {
+                        m.GroupId,
+                        m.UserId,
+                        m.Role,
+                        m.JoinedAt,
+                        FullName = m.User != null ? (m.User.FullName ?? m.User.PhoneNumber ?? m.User.Email) : null,
+                        Email = m.User != null ? m.User.Email : null,
+                        Phone = m.User != null ? m.User.PhoneNumber : null
+                    })
+                    .ToList()
+            })
+            .ToListAsync();
+        return Ok(ApiResponse<object>.Ok(groups));
     }
 
     [HttpPost]

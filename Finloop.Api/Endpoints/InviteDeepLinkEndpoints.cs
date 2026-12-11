@@ -49,7 +49,7 @@ public static class InviteDeepLinkEndpoints
 
         app.MapGet("/join", async (HttpContext ctx, AppDbContext db, IConfiguration config) =>
         {
-            var token = ctx.Request.Query["token"].ToString();
+            var token = !string.IsNullOrWhiteSpace(ctx.Request.Query["invite"]) ? ctx.Request.Query["invite"].ToString() : ctx.Request.Query["token"].ToString();
             var name = ctx.Request.Query["name"].ToString();
             var phone = ctx.Request.Query["phone"].ToString();
             var email = ctx.Request.Query["email"].ToString();
@@ -70,7 +70,7 @@ public static class InviteDeepLinkEndpoints
             var scheme = config["DeepLinks:AppScheme"] ?? "splitwisely";
             var packageName = config["DeepLinks:AndroidPackageName"] ?? "com.mouli.splitwisely";
 
-            var qs = $"token={Uri.EscapeDataString(token)}&name={Uri.EscapeDataString(name)}&phone={Uri.EscapeDataString(phone)}&email={Uri.EscapeDataString(email)}";
+            var qs = $"invite={Uri.EscapeDataString(token)}&token={Uri.EscapeDataString(token)}&name={Uri.EscapeDataString(name)}&phone={Uri.EscapeDataString(phone)}&email={Uri.EscapeDataString(email)}";
             var customSchemeUrl = $"{scheme}://join?{qs}";
 
             var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
@@ -152,7 +152,7 @@ public static class InviteDeepLinkEndpoints
             phone: document.getElementById("phone").value.trim() || null,
             password: document.getElementById("password").value,
             defaultCurrency: "INR",
-            inviteToken: document.getElementById("inviteToken").value.trim() || null
+            inviteToken: (document.getElementById("inviteToken").value.trim() || new URLSearchParams(window.location.search).get("invite") || new URLSearchParams(window.location.search).get("token") || null)
           })
         });
         const data = await res.json();

@@ -73,9 +73,7 @@ public class ExpensesController : ControllerBase
             var existingRecord = await _db.IdempotencyRecords.FirstOrDefaultAsync(i => i.UserId == uid && i.IdempotencyKey == idemKey && i.ExpiresAt > DateTime.UtcNow);
             if (existingRecord != null) return StatusCode(existingRecord.StatusCode, existingRecord.ResponseBody);
         }
-
-        await using var tx = await _db.Database.BeginTransactionAsync();
-        var expense = new Expense
+       var expense = new Expense
         {
             GroupId = req.GroupId,
             PaidByUserId = req.PaidByUserId == Guid.Empty ? uid : req.PaidByUserId,
@@ -107,8 +105,6 @@ public class ExpensesController : ControllerBase
             });
             await _db.SaveChangesAsync();
         }
-
-        await tx.CommitAsync();
         return Ok(ApiResponse<Expense>.Ok(expense, "Expense created"));
     }
 

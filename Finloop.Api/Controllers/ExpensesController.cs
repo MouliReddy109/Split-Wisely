@@ -1,4 +1,4 @@
-using Asp.Versioning;
+﻿using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
@@ -87,12 +87,6 @@ public class ExpensesController : ControllerBase
         };
 
         _db.Expenses.Add(expense);
-        _db.ActivityLogs.Add(new ActivityLog
-        {
-            UserId = uid, GroupId = req.GroupId, ExpenseId = expense.Id, Action = "expense_added",
-            Title = expense.Title, Subtitle = req.GroupId.HasValue ? "Group expense added" : "Personal expense added",
-            AmountPaise = expense.AmountPaise, Currency = expense.Currency
-        });
         await _db.SaveChangesAsync();
 
         if (!string.IsNullOrWhiteSpace(idemKey))
@@ -107,6 +101,43 @@ public class ExpensesController : ControllerBase
         }
         return Ok(ApiResponse<Expense>.Ok(expense, "Expense created"));
     }
+    [HttpPut("{id:guid}")]
+    [HasPermission(AppPermissions.ExpensesWrite)]
+    public async Task<ActionResult<ApiResponse<Expense>>> Update(Guid id, CreateExpenseRequest req)
+    {
+        var validation = await _validator.ValidateAsync(req);
+        if (!validation.IsValid) return BadRequest(ApiResponse<Expense>.Fail("Validation failed", validation.ToDictionary()));
+
+        var uid = _currentUser.UserId!.Value;
+        var expense = await _db.Expenses
+            .Include(e => e.Splits)
+            .FirstOrDefaultAsync(e => e.Id == id && (e.CreatedBy == uid || e.PaidByUserId == uid))
+            ?? throw new NotFoundException("Expense not found.");
+
+        expense.GroupId = req.GroupId;
+        expense.PaidByUserId = req.PaidByUserId == Guid.Empty ? uid : req.PaidByUserId;
+        expense.Title = req.Title.Trim();
+        expense.Category = req.Category;
+        expense.AmountPaise = req.AmountPaise;
+        expense.Currency = req.Currency.ToUpperInvariant();
+        expense.ExpenseDate = req.ExpenseDate;
+        expense.Notes = req.Notes;
+
+        _db.ExpenseSplits.RemoveRange(expense.Splits);
+        expense.Splits = (req.Splits ?? new List<ExpenseSplitDto>())
+            .Select(s => new ExpenseSplit
+            {
+                ExpenseId = expense.Id,
+                UserId = s.UserId,
+                OwedPaise = s.OwedPaise,
+                PaidPaise = s.PaidPaise
+            })
+            .ToList();
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<Expense>.Ok(expense, "Expense updated"));
+    }
+
 
     [HttpDelete("{id:guid}")]
     [HasPermission(AppPermissions.ExpensesWrite)]
@@ -115,12 +146,8 @@ public class ExpensesController : ControllerBase
         var uid = _currentUser.UserId!.Value;
         var expense = await _db.Expenses.FirstOrDefaultAsync(e => e.Id == id && e.CreatedBy == uid) ?? throw new NotFoundException("Expense not found.");
         _db.Expenses.Remove(expense);
-        _db.ActivityLogs.Add(new ActivityLog
-        {
-            UserId = uid, GroupId = expense.GroupId, ExpenseId = expense.Id, Action = "expense_deleted",
-            Title = expense.Title, Subtitle = "Expense deleted", AmountPaise = expense.AmountPaise, Currency = expense.Currency
-        });
         await _db.SaveChangesAsync();
         return Ok(ApiResponse<object>.Ok(new { }, "Expense deleted"));
     }
 }
+

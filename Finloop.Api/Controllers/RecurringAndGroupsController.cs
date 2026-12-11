@@ -1,4 +1,4 @@
-using Asp.Versioning;
+﻿using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
@@ -91,11 +91,6 @@ public class RecurringController : ControllerBase
         };
         if (item.TotalInstallments.HasValue && item.PaidInstallments >= item.TotalInstallments.Value) item.IsActive = false;
 
-        _db.ActivityLogs.Add(new ActivityLog
-        {
-            UserId = uid, GroupId = item.GroupId, ExpenseId = expense.Id, Action = "expense_added",
-            Title = item.Title, Subtitle = "Recurring bill / EMI paid", AmountPaise = paidAmount, Currency = item.Currency
-        });
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
         return Ok(ApiResponse<object>.Ok(new { recurring = item, expense }, "Marked as paid"));
@@ -160,7 +155,6 @@ public class GroupsController : ControllerBase
             Members = memberIds.Select(mId => new GroupMember { UserId = mId, Role = mId == uid ? "admin" : "member" }).ToList()
         };
         _db.Groups.Add(group);
-        _db.ActivityLogs.Add(new ActivityLog { UserId = uid, GroupId = group.Id, Action = "group_created", Title = group.Name, Subtitle = $"Created group with {memberIds.Count} member(s)" });
         await _db.SaveChangesAsync();
         return Ok(ApiResponse<Group>.Ok(group, "Group created"));
     }
@@ -194,14 +188,6 @@ public class GroupsController : ControllerBase
 
             if (validUserIds.Count > 0)
             {
-                _db.ActivityLogs.Add(new ActivityLog
-                {
-                    UserId = uid,
-                    GroupId = group.Id,
-                    Action = "member_added",
-                    Title = group.Name,
-                    Subtitle = $"Added {validUserIds.Count} member(s)"
-                });
                 await _db.SaveChangesAsync();
             }
         }
@@ -226,15 +212,6 @@ public class GroupsController : ControllerBase
         group.IsDeleted = true;
         group.DeletedAt = DateTime.UtcNow;
         group.DeletedBy = uid;
-
-        _db.ActivityLogs.Add(new ActivityLog
-        {
-            UserId = uid,
-            GroupId = group.Id,
-            Action = "group_deleted",
-            Title = $"Deleted group \"{group.Name}\"",
-            Subtitle = "Group removed"
-        });
 
         await _db.SaveChangesAsync();
         return Ok(ApiResponse<object>.Ok(new { id }, "Group deleted"));

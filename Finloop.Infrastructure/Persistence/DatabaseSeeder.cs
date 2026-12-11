@@ -1,4 +1,4 @@
-using Finloop.Domain.Constants;
+﻿using Finloop.Domain.Constants;
 using Finloop.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +48,15 @@ public static class DatabaseSeeder
         }
         await db.SaveChangesAsync();
 
+                var allRegisteredUsers = await db.Users.Where(u => u.IsRegistered && !u.IsDeleted).ToListAsync();
+        foreach (var existingUser in allRegisteredUsers)
+        {
+            var existingRoles = await userManager.GetRolesAsync(existingUser);
+            if (existingRoles.Count == 0)
+            {
+                await userManager.AddToRoleAsync(existingUser, "User");
+            }
+        }
         const string adminEmail = "admin@finloop.app";
         if (await userManager.FindByEmailAsync(adminEmail) == null)
         {

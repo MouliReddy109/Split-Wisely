@@ -1,4 +1,4 @@
-using Asp.Versioning;
+﻿using Asp.Versioning;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
 using Finloop.Application.Interfaces;
@@ -21,6 +21,7 @@ namespace Finloop.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly RoleManager<ApplicationRole> _roleManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly IJwtTokenService _jwtService;
     private readonly IRefreshTokenService _refreshService;
@@ -31,12 +32,12 @@ public class AuthController : ControllerBase
     private readonly IValidator<RegisterRequest> _registerValidator;
 
     public AuthController(
-        UserManager<ApplicationUser> userManager, SignInManager<ApplicationUser> signInManager,
+        UserManager<ApplicationUser> userManager, RoleManager<ApplicationRole> roleManager, SignInManager<ApplicationUser> signInManager,
         IJwtTokenService jwtService, IRefreshTokenService refreshService, IOtpService otpService,
         IEmailService emailService, ICurrentUserService currentUser, AppDbContext db,
         IValidator<RegisterRequest> registerValidator)
     {
-        _userManager = userManager; _signInManager = signInManager; _jwtService = jwtService;
+        _userManager = userManager; _roleManager = roleManager; _signInManager = signInManager; _jwtService = jwtService;
         _refreshService = refreshService; _otpService = otpService; _emailService = emailService;
         _currentUser = currentUser; _db = db; _registerValidator = registerValidator;
     }
@@ -140,8 +141,7 @@ public class AuthController : ControllerBase
                 return BadRequest(ApiResponse<AuthTokensDto>.Fail(string.Join("; ", passResult.Errors.Select(e => e.Description))));
 
             await _userManager.UpdateAsync(user);
-            if (await _db.Roles.AnyAsync(r => r.NormalizedName == "USER") && !await _userManager.IsInRoleAsync(user, "User"))
-                await _userManager.AddToRoleAsync(user, "User");
+            await EnsureUserRoleAssignedAsync(user);
         }
         else
         {
@@ -156,8 +156,7 @@ public class AuthController : ControllerBase
             if (!result.Succeeded)
                 return BadRequest(ApiResponse<AuthTokensDto>.Fail(string.Join("; ", result.Errors.Select(e => e.Description))));
 
-            if (await _db.Roles.AnyAsync(r => r.NormalizedName == "USER"))
-                await _userManager.AddToRoleAsync(user, "User");
+            await EnsureUserRoleAssignedAsync(user);
         }
 
         var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromMinutes(15));
@@ -337,5 +336,47 @@ public class AuthController : ControllerBase
     {
         _db.LoginAttemptLogs.Add(new LoginAttemptLog { Email = email, UserId = userId, Succeeded = succeeded, FailureReason = reason, IpAddress = _currentUser.IpAddress, UserAgent = _currentUser.UserAgent });
         await _db.SaveChangesAsync();
+    }
+
+    private async Task EnsureUserRoleAssignedAsync(ApplicationUser user)
+    {
+        if (!await _roleManager.RoleExistsAsync("User"))
+        {
+            await _roleManager.CreateAsync(new ApplicationRole { Name = "User", Description = "Standard App User" });
+        }
+
+        var userRole = await _roleManager.FindByNameAsync("User");
+        if (userRole != null)
+        {
+            var userPermCodes = new[]
+            {
+                Finloop.Domain.Constants.AppPermissions.ExpensesRead,
+                Finloop.Domain.Constants.AppPermissions.ExpensesWrite,
+                Finloop.Domain.Constants.AppPermissions.RecurringManage,
+                Finloop.Domain.Constants.AppPermissions.GroupsManage,
+                Finloop.Domain.Constants.AppPermissions.AuditRead
+            };
+
+            foreach (var code in userPermCodes)
+            {
+                var perm = await _db.Permissions.FirstOrDefaultAsync(p => p.Code == code);
+                if (perm == null)
+                {
+                    perm = new Finloop.Domain.Entities.Permission { Code = code, Module = code.Split('.')[0], Description = code };
+                    _db.Permissions.Add(perm);
+                    await _db.SaveChangesAsync();
+                }
+                if (!await _db.RolePermissions.AnyAsync(rp => rp.RoleId == userRole.Id && rp.PermissionId == perm.Id))
+                {
+                    _db.RolePermissions.Add(new Finloop.Domain.Entities.RolePermission { RoleId = userRole.Id, PermissionId = perm.Id });
+                }
+            }
+            await _db.SaveChangesAsync();
+        }
+
+        if (!await _userManager.IsInRoleAsync(user, "User"))
+        {
+            await _userManager.AddToRoleAsync(user, "User");
+        }
     }
 }

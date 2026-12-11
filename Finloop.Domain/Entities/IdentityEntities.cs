@@ -1,4 +1,4 @@
-using Finloop.Domain.Common;
+﻿using Finloop.Domain.Common;
 using Microsoft.AspNetCore.Identity;
 
 namespace Finloop.Domain.Entities;
@@ -10,6 +10,9 @@ public class ApplicationUser : IdentityUser<Guid>
     public string? AvatarUrl { get; set; }
     public bool IsActive { get; set; } = true;
     public int TokenVersion { get; set; } = 1;
+    public bool IsRegistered { get; set; } = true;
+    public string? InviteToken { get; set; }
+    public DateTime? InviteTokenExpiresAt { get; set; }
 
     // Audit & Soft Delete
  
@@ -155,4 +158,5 @@ public class LoginAttemptLog
  = string.Empty;
     public DateTime AttemptedAt { get; set; } = DateTime.UtcNow;
 }
+
 

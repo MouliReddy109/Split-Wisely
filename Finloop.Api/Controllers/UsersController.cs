@@ -1,3 +1,5 @@
+﻿using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
@@ -157,6 +159,131 @@ public class UsersController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { }, "User deleted"));
     }
 
+    [HttpPost("match-contacts")]
+    public async Task<ActionResult<ApiResponse<List<MatchedContactDto>>>> MatchContacts([FromBody] MatchContactsRequest req, CancellationToken ct)
+    {
+        var normalizedLast10 = (req.Phones ?? new List<string>())
+            .Select(ExtractLast10Digits)
+            .Where(d => d.Length == 10)
+            .Distinct()
+            .ToHashSet();
+
+        var normalizedEmails = (req.Emails ?? new List<string>())
+            .Select(e => e.Trim().ToLowerInvariant())
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Distinct()
+            .ToHashSet();
+
+        if (normalizedLast10.Count == 0 && normalizedEmails.Count == 0)
+            return Ok(ApiResponse<List<MatchedContactDto>>.Ok(new List<MatchedContactDto>()));
+
+        var candidates = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.IsRegistered && u.IsActive && (u.PhoneNumber != null || u.Email != null))
+            .ToListAsync(ct);
+
+        var matched = candidates
+            .Where(u =>
+            {
+                var emailMatch = !string.IsNullOrWhiteSpace(u.Email) &&
+                                 normalizedEmails.Contains(u.Email.Trim().ToLowerInvariant());
+                var phoneLast10 = ExtractLast10Digits(u.PhoneNumber);
+                var phoneMatch = phoneLast10.Length == 10 && normalizedLast10.Contains(phoneLast10);
+                return emailMatch || phoneMatch;
+            })
+            .Select(u => new MatchedContactDto(u.Id, u.FullName, u.PhoneNumber, u.Email, u.AvatarUrl))
+            .ToList();
+
+        return Ok(ApiResponse<List<MatchedContactDto>>.Ok(matched));
+    }
+
+    [HttpPost("invite")]
+    public async Task<ActionResult<ApiResponse<InviteUserResponse>>> InviteUser([FromBody] InviteUserRequest req, CancellationToken ct)
+    {
+        var cleanName = string.IsNullOrWhiteSpace(req.FullName) ? "Friend" : req.FullName.Trim();
+        var normalizedPhone = NormalizePhoneE164(req.Phone);
+        var cleanEmail = string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim().ToLowerInvariant();
+
+        if (normalizedPhone is null && cleanEmail is null)
+            throw new BusinessRuleException("A valid phone number or email address is required to send an invite.");
+
+        var last10 = ExtractLast10Digits(normalizedPhone);
+
+        var existing = await _db.Users.FirstOrDefaultAsync(u =>
+            (cleanEmail != null && u.Email != null && u.Email.ToLower() == cleanEmail) ||
+            (last10.Length == 10 && u.PhoneNumber != null && u.PhoneNumber.EndsWith(last10)), ct);
+
+        if (existing is not null)
+        {
+            if (!existing.IsRegistered && (string.IsNullOrWhiteSpace(existing.InviteToken) || existing.InviteTokenExpiresAt <= DateTime.UtcNow))
+            {
+                existing.InviteToken = GenerateInviteToken();
+                existing.InviteTokenExpiresAt = DateTime.UtcNow.AddDays(30);
+                existing.UpdatedAt = DateTime.UtcNow;
+                await _userManager.UpdateAsync(existing);
+            }
+
+            var existingToken = existing.InviteToken ?? string.Empty;
+            var existingUrl = $"https://split-wisely-zvlv.onrender.com/join?invite={existingToken}";
+            var visibleExistingEmail = existing.Email != null && existing.Email.EndsWith("@invite.spliwisely.local", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : existing.Email;
+
+            return Ok(ApiResponse<InviteUserResponse>.Ok(new InviteUserResponse(
+                existing.Id, existing.FullName, existing.PhoneNumber, visibleExistingEmail, existingToken, existingUrl, existing.IsRegistered)));
+        }
+
+        var token = GenerateInviteToken();
+        var placeholderEmail = cleanEmail ?? $"invited_{token[..12].ToLowerInvariant()}@invite.spliwisely.local";
+
+        var placeholder = new ApplicationUser
+        {
+            UserName = placeholderEmail,
+            Email = placeholderEmail,
+            PhoneNumber = normalizedPhone,
+            FullName = cleanName,
+            DefaultCurrency = "INR",
+            IsActive = true,
+            IsRegistered = false,
+            InviteToken = token,
+            InviteTokenExpiresAt = DateTime.UtcNow.AddDays(30),
+            CreatedBy = _currentUser.UserId,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        var createResult = await _userManager.CreateAsync(placeholder);
+        if (!createResult.Succeeded)
+            throw new BusinessRuleException(string.Join("; ", createResult.Errors.Select(e => e.Description)));
+
+        await _userManager.AddToRoleAsync(placeholder, "User");
+
+        var inviteUrl = $"https://split-wisely-zvlv.onrender.com/join?invite={token}";
+        return Ok(ApiResponse<InviteUserResponse>.Ok(new InviteUserResponse(
+            placeholder.Id, placeholder.FullName, placeholder.PhoneNumber, cleanEmail, token, inviteUrl, false), "Invite created"));
+    }
+
+    internal static string? NormalizePhoneE164(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var digits = Regex.Replace(raw, @"\D", "");
+        if (digits.Length == 10) return $"+91{digits}";
+        if (digits.Length == 12 && digits.StartsWith("91")) return $"+{digits}";
+        if (digits.Length >= 7) return $"+{digits}";
+        return null;
+    }
+
+    internal static string ExtractLast10Digits(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var digits = Regex.Replace(raw, @"\D", "");
+        return digits.Length >= 10 ? digits[^10..] : digits;
+    }
+
+    private static string GenerateInviteToken()
+    {
+        var bytes = RandomNumberGenerator.GetBytes(24);
+        return Convert.ToBase64String(bytes).Replace("+", "-").Replace("/", "_").TrimEnd('=');
+    }
     private async Task<UserProfileDto> MapProfileAsync(ApplicationUser user)
     {
         var roles = await _userManager.GetRolesAsync(user);

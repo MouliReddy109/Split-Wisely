@@ -143,10 +143,19 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("InviteToken")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("InviteTokenExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRegistered")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("LockoutEnabled")

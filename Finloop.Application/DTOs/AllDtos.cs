@@ -1,6 +1,6 @@
-namespace Finloop.Application.DTOs;
+﻿namespace Finloop.Application.DTOs;
 
-public record RegisterRequest(string FullName, string Email, string Password, string DefaultCurrency = "INR");
+public record RegisterRequest(string FullName, string Email, string Password, string DefaultCurrency = "INR", string? Phone = null, string? InviteToken = null);
 public record LoginRequest(string Email, string Password, string? DeviceInfo = null);
 public record RefreshTokenRequest(string RefreshToken, string? DeviceInfo = null);
 public record LogoutRequest(string RefreshToken);
@@ -27,3 +27,8 @@ public record CreateExpenseRequest(Guid? GroupId, Guid PaidByUserId, string Titl
 public record CreateRecurringRequest(Guid? GroupId, string Title, string Category, long AmountPaise, string Currency, bool IsVariableAmount, string Frequency, DateTime NextDueDate, int? TotalInstallments);
 public record MarkPaidRequest(long? OverrideAmountPaise, DateTime? PaidDate);
 public record CreateGroupRequest(string Name, string Type, List<Guid> MemberIds, DateTime? SettleUpDate, bool SimplifyDebts = true);
+public record MatchContactsRequest(List<string>? Phones, List<string>? Emails);
+public record MatchedContactDto(Guid UserId, string FullName, string? Phone, string? Email, string? AvatarUrl);
+public record InviteUserRequest(string FullName, string? Phone, string? Email);
+public record InviteUserResponse(Guid UserId, string FullName, string? Phone, string? Email, string InviteToken, string InviteUrl, bool IsRegistered);
+

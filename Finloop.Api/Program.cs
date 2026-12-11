@@ -1,3 +1,4 @@
+﻿using SplitWisely.Endpoints;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -203,6 +204,9 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/health");
 app.MapControllers();
+app.MapInviteDeepLinks();
+
 app.Run();
 
 public partial class Program { }
+

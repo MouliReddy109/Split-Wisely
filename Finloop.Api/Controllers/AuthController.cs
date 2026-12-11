@@ -1,4 +1,4 @@
-using Asp.Versioning;
+﻿using Asp.Versioning;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
 using Finloop.Application.Interfaces;
@@ -50,20 +50,75 @@ public class AuthController : ControllerBase
             return BadRequest(ApiResponse<AuthTokensDto>.Fail("Validation failed", validation.ToDictionary()));
 
         var email = req.Email.Trim().ToLowerInvariant();
-        if (await _userManager.FindByEmailAsync(email) != null)
+        var normalizedPhone = UsersController.NormalizePhoneE164(req.Phone);
+        var last10 = UsersController.ExtractLast10Digits(normalizedPhone);
+
+        var existingByEmail = await _userManager.FindByEmailAsync(email);
+        if (existingByEmail != null && existingByEmail.IsRegistered)
             throw new ConflictException("An account with this email already exists.");
 
-        var user = new ApplicationUser
+        if (last10.Length == 10 && await _db.Users.AnyAsync(u => u.IsRegistered && u.PhoneNumber != null && u.PhoneNumber.EndsWith(last10)))
+            throw new ConflictException("An account with this phone number already exists.");
+
+        // Claim an existing invited placeholder account by InviteToken, email, or phone number
+        ApplicationUser? placeholder = null;
+        if (!string.IsNullOrWhiteSpace(req.InviteToken))
         {
-            UserName = email, Email = email, FullName = req.FullName.Trim(),
-            DefaultCurrency = req.DefaultCurrency.ToUpperInvariant(), IsActive = true
-        };
+            var tokenTrimmed = req.InviteToken.Trim();
+            placeholder = await _db.Users.FirstOrDefaultAsync(u =>
+                !u.IsRegistered &&
+                u.InviteToken == tokenTrimmed &&
+                (u.InviteTokenExpiresAt == null || u.InviteTokenExpiresAt > DateTime.UtcNow));
+        }
 
-        var result = await _userManager.CreateAsync(user, req.Password);
-        if (!result.Succeeded)
-            return BadRequest(ApiResponse<AuthTokensDto>.Fail(string.Join("; ", result.Errors.Select(e => e.Description))));
+        placeholder ??= existingByEmail is { IsRegistered: false } ? existingByEmail : null;
 
-        await _userManager.AddToRoleAsync(user, "User");
+        if (placeholder == null && last10.Length == 10)
+        {
+            placeholder = await _db.Users.FirstOrDefaultAsync(u =>
+                !u.IsRegistered && u.PhoneNumber != null && u.PhoneNumber.EndsWith(last10));
+        }
+
+        ApplicationUser user;
+        if (placeholder != null)
+        {
+            user = placeholder;
+            user.UserName = email;
+            user.NormalizedUserName = email.ToUpperInvariant();
+            user.Email = email;
+            user.NormalizedEmail = email.ToUpperInvariant();
+            user.FullName = req.FullName.Trim();
+            user.DefaultCurrency = req.DefaultCurrency.ToUpperInvariant();
+            if (!string.IsNullOrWhiteSpace(normalizedPhone)) user.PhoneNumber = normalizedPhone;
+            user.IsActive = true;
+            user.IsRegistered = true;
+            user.InviteToken = null;
+            user.InviteTokenExpiresAt = null;
+            user.UpdatedAt = DateTime.UtcNow;
+
+            var passResult = await _userManager.AddPasswordAsync(user, req.Password);
+            if (!passResult.Succeeded)
+                return BadRequest(ApiResponse<AuthTokensDto>.Fail(string.Join("; ", passResult.Errors.Select(e => e.Description))));
+
+            await _userManager.UpdateAsync(user);
+            if (!await _userManager.IsInRoleAsync(user, "User"))
+                await _userManager.AddToRoleAsync(user, "User");
+        }
+        else
+        {
+            user = new ApplicationUser
+            {
+                UserName = email, Email = email, PhoneNumber = normalizedPhone,
+                FullName = req.FullName.Trim(), DefaultCurrency = req.DefaultCurrency.ToUpperInvariant(),
+                IsActive = true, IsRegistered = true
+            };
+
+            var result = await _userManager.CreateAsync(user, req.Password);
+            if (!result.Succeeded)
+                return BadRequest(ApiResponse<AuthTokensDto>.Fail(string.Join("; ", result.Errors.Select(e => e.Description))));
+
+            await _userManager.AddToRoleAsync(user, "User");
+        }
         var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromMinutes(15));
         await _emailService.SendEmailVerificationAsync(email, user.FullName, otp, $"https://finloop.app/verify?email={email}&code={otp}");
 
@@ -77,7 +132,7 @@ public class AuthController : ControllerBase
         var email = req.Email.Trim().ToLowerInvariant();
         var user = await _userManager.FindByEmailAsync(email);
 
-        if (user == null || !user.IsActive || user.IsDeleted)
+        if (user == null || !user.IsActive || user.IsDeleted || !user.IsRegistered)
         {
             await LogAttemptAsync(email, user?.Id, false, "User not found or inactive");
             throw new UnauthorizedAppException("Invalid email or password.");
@@ -236,3 +291,4 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync();
     }
 }
+

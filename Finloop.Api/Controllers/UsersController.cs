@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Asp.Versioning;
 using Finloop.Api.Authorization;
@@ -255,7 +255,7 @@ public class UsersController : ControllerBase
         if (!createResult.Succeeded)
             throw new BusinessRuleException(string.Join("; ", createResult.Errors.Select(e => e.Description)));
 
-        await _userManager.AddToRoleAsync(placeholder, "User");
+        if (await _db.Roles.AnyAsync(r => r.NormalizedName == "USER")) await _userManager.AddToRoleAsync(placeholder, "User");
 
         var inviteUrl = $"https://split-wisely-zvlv.onrender.com/join?invite={token}";
         return Ok(ApiResponse<InviteUserResponse>.Ok(new InviteUserResponse(

@@ -1,4 +1,4 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
@@ -180,5 +180,36 @@ public class GroupsController : ControllerBase
         }
 
         return Ok(ApiResponse<Group>.Ok(group, "Members added"));
+    }
+
+    [HttpDelete("{id:guid}")]
+    [HasPermission(AppPermissions.GroupsManage)]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id);
+        if (group == null) return NotFound(ApiResponse<object>.Fail("Group not found."));
+        if (!group.Members.Any(m => m.UserId == uid)) return Forbid();
+
+        var hasActiveExpenses = await _db.Expenses.AnyAsync(e => e.GroupId == id && !e.IsDeleted);
+        var hasActiveSettlements = await _db.Settlements.AnyAsync(s => s.GroupId == id && !s.IsDeleted);
+        if (hasActiveExpenses || hasActiveSettlements)
+            return BadRequest(ApiResponse<object>.Fail("Cannot delete a group with active expenses or settlements."));
+
+        group.IsDeleted = true;
+        group.DeletedAt = DateTime.UtcNow;
+        group.DeletedBy = uid;
+
+        _db.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = uid,
+            GroupId = group.Id,
+            Action = "group_deleted",
+            Title = $"Deleted group \"{group.Name}\"",
+            Subtitle = "Group removed"
+        });
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new { id }, "Group deleted"));
     }
 }

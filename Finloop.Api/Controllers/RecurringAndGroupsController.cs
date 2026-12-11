@@ -120,4 +120,48 @@ public class GroupsController : ControllerBase
         await _db.SaveChangesAsync();
         return Ok(ApiResponse<Group>.Ok(group, "Group created"));
     }
+
+    public record AddGroupMembersRequest(List<Guid> MemberIds);
+
+    [HttpPost("{id:guid}/members")]
+    [HasPermission(AppPermissions.GroupsManage)]
+    public async Task<IActionResult> AddMembers(Guid id, AddGroupMembersRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id);
+        if (group == null) return NotFound(ApiResponse<Group>.Fail("Group not found."));
+        if (!group.Members.Any(m => m.UserId == uid)) return Forbid();
+
+        var existingIds = group.Members.Select(m => m.UserId).ToHashSet();
+        var candidateIds = (req.MemberIds ?? new List<Guid>()).Distinct().Where(mid => !existingIds.Contains(mid)).ToList();
+
+        if (candidateIds.Count > 0)
+        {
+            // Include both registered and invited placeholder users (!IsDeleted)
+            var validUserIds = await _db.Users
+                .Where(u => candidateIds.Contains(u.Id) && !u.IsDeleted)
+                .Select(u => u.Id)
+                .ToListAsync();
+
+            foreach (var memberId in validUserIds)
+            {
+                group.Members.Add(new GroupMember { GroupId = group.Id, UserId = memberId, Role = "member" });
+            }
+
+            if (validUserIds.Count > 0)
+            {
+                _db.ActivityLogs.Add(new ActivityLog
+                {
+                    UserId = uid,
+                    GroupId = group.Id,
+                    Action = "member_added",
+                    Title = group.Name,
+                    Subtitle = $"Added {validUserIds.Count} member(s)"
+                });
+                await _db.SaveChangesAsync();
+            }
+        }
+
+        return Ok(ApiResponse<Group>.Ok(group, "Members added"));
+    }
 }

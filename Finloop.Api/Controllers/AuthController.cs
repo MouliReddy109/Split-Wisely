@@ -55,7 +55,46 @@ public class AuthController : ControllerBase
 
         var existingByEmail = await _userManager.FindByEmailAsync(email);
         if (existingByEmail != null && existingByEmail.IsRegistered)
+        {
+            // If an already-registered user opens an SMS/WhatsApp invite link, merge the invited placeholder into their existing account
+            if (!string.IsNullOrWhiteSpace(req.InviteToken))
+            {
+                var tokenTrimmed = req.InviteToken.Trim();
+                var invitedPlaceholder = await _db.Users.FirstOrDefaultAsync(u =>
+                    !u.IsRegistered &&
+                    u.InviteToken == tokenTrimmed &&
+                    (u.InviteTokenExpiresAt == null || u.InviteTokenExpiresAt > DateTime.UtcNow));
+
+                if (invitedPlaceholder != null && invitedPlaceholder.Id != existingByEmail.Id)
+                {
+                    if (string.IsNullOrWhiteSpace(existingByEmail.PhoneNumber) && !string.IsNullOrWhiteSpace(invitedPlaceholder.PhoneNumber))
+                        existingByEmail.PhoneNumber = invitedPlaceholder.PhoneNumber;
+
+                    var placeholderMemberships = await _db.GroupMembers.Where(gm => gm.UserId == invitedPlaceholder.Id).ToListAsync();
+                    foreach (var gm in placeholderMemberships)
+                    {
+                        var alreadyMember = await _db.GroupMembers.AnyAsync(x => x.GroupId == gm.GroupId && x.UserId == existingByEmail.Id);
+                        if (!alreadyMember)
+                            _db.GroupMembers.Add(new GroupMember { GroupId = gm.GroupId, UserId = existingByEmail.Id, Role = gm.Role, JoinedAt = gm.JoinedAt });
+                        _db.GroupMembers.Remove(gm);
+                    }
+
+                    var placeholderSplits = await _db.ExpenseSplits.Where(es => es.UserId == invitedPlaceholder.Id).ToListAsync();
+                    foreach (var split in placeholderSplits)
+                        split.UserId = existingByEmail.Id;
+
+                    invitedPlaceholder.IsDeleted = true;
+                    invitedPlaceholder.InviteToken = null;
+                    invitedPlaceholder.InviteTokenExpiresAt = null;
+                    await _db.SaveChangesAsync();
+                    await _userManager.UpdateAsync(existingByEmail);
+
+                    return Ok(ApiResponse<AuthTokensDto>.Ok(await BuildAuthResponseAsync(existingByEmail, "Invite Claim Merge"), "Invite linked to your existing account."));
+                }
+            }
+
             throw new ConflictException("An account with this email already exists.");
+        }
 
         if (last10.Length == 10 && await _db.Users.AnyAsync(u => u.IsRegistered && u.PhoneNumber != null && u.PhoneNumber.EndsWith(last10)))
             throw new ConflictException("An account with this phone number already exists.");

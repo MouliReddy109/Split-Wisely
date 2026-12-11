@@ -1,4 +1,4 @@
-using Asp.Versioning;
+﻿using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
@@ -46,6 +46,23 @@ public class RecurringController : ControllerBase
         _db.RecurringPayments.Add(item);
         await _db.SaveChangesAsync();
         return Ok(ApiResponse<RecurringPayment>.Ok(item, "Recurring bill/EMI created"));
+    }
+
+    [HttpDelete("{id:guid}")]
+    [HasPermission(AppPermissions.RecurringManage)]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var item = await _db.RecurringPayments.FirstOrDefaultAsync(r => r.Id == id && r.UserId == uid);
+        if (item == null) return NotFound(ApiResponse<object>.Fail("Recurring payment not found."));
+
+        item.IsActive = false;
+        item.IsDeleted = true;
+        item.DeletedAt = DateTime.UtcNow;
+        item.DeletedBy = uid;
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new { id }, "Recurring bill/EMI deleted"));
     }
 
     [HttpPost("{id:guid}/mark-paid")]

@@ -100,7 +100,7 @@ public class ExpensesController : ControllerBase
             _db.IdempotencyRecords.Add(new IdempotencyRecord
             {
                 IdempotencyKey = idemKey, UserId = uid, RequestPath = Request.Path, StatusCode = 200,
-                ResponseBody = System.Text.Json.JsonSerializer.Serialize(ApiResponse<Expense>.Ok(expense, "Expense created")),
+                ResponseBody = System.Text.Json.JsonSerializer.Serialize(ApiResponse<Expense>.Ok(expense, "Expense created"), new System.Text.Json.JsonSerializerOptions { ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles }),
                 ExpiresAt = DateTime.UtcNow.AddHours(24)
             });
             await _db.SaveChangesAsync();

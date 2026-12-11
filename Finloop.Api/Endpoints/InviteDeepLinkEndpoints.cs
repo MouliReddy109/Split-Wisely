@@ -49,7 +49,9 @@ public static class InviteDeepLinkEndpoints
 
         app.MapGet("/join", async (HttpContext ctx, AppDbContext db, IConfiguration config) =>
         {
-            var token = !string.IsNullOrWhiteSpace(ctx.Request.Query["invite"]) ? ctx.Request.Query["invite"].ToString() : ctx.Request.Query["token"].ToString();
+            var token = !string.IsNullOrWhiteSpace(ctx.Request.Query["invite"])
+                ? ctx.Request.Query["invite"].ToString()
+                : ctx.Request.Query["token"].ToString();
             var name = ctx.Request.Query["name"].ToString();
             var phone = ctx.Request.Query["phone"].ToString();
             var email = ctx.Request.Query["email"].ToString();
@@ -62,8 +64,13 @@ public static class InviteDeepLinkEndpoints
                 {
                     if (string.IsNullOrWhiteSpace(name)) name = invitedUser.FullName;
                     if (string.IsNullOrWhiteSpace(phone)) phone = invitedUser.PhoneNumber ?? "";
-                    if (string.IsNullOrWhiteSpace(email) && invitedUser.Email != null && !invitedUser.Email.EndsWith("@invite.finloop.local"))
+                    if (string.IsNullOrWhiteSpace(email)
+                        && invitedUser.Email != null
+                        && !invitedUser.Email.EndsWith("@invite.spliwisely.local", StringComparison.OrdinalIgnoreCase)
+                        && !invitedUser.Email.EndsWith("@invite.finloop.local", StringComparison.OrdinalIgnoreCase))
+                    {
                         email = invitedUser.Email;
+                    }
                 }
             }
 
@@ -77,9 +84,6 @@ public static class InviteDeepLinkEndpoints
             var webFallbackUrl = $"{baseUrl}/join?{qs}";
             var androidIntentUrl = $"intent://join?{qs}#Intent;scheme={scheme};package={packageName};S.browser_fallback_url={Uri.EscapeDataString(webFallbackUrl)};end";
 
-            var safeName = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(name) ? "Friend" : name);
-            var safePhone = WebUtility.HtmlEncode(phone);
-            var safeEmail = WebUtility.HtmlEncode(email);
             var safeToken = WebUtility.HtmlEncode(token);
             var safeCustomScheme = WebUtility.HtmlEncode(customSchemeUrl);
             var safeAndroidIntent = WebUtility.HtmlEncode(androidIntentUrl);
@@ -109,17 +113,15 @@ public static class InviteDeepLinkEndpoints
 </head>
 <body>
   <div class="card">
-    <h1>Hi {{safeName}}, you're invited!</h1>
-    <p>Create your Spli-Wisely account below to accept the invite and sync your group expenses automatically.</p>
+    <h1>You're invited to Spli-Wisely!</h1>
+    <p>Create your account below to accept the invite and sync your group expenses automatically.</p>
 
-    <form id="claimForm">
+    <form id="claimForm" autocomplete="off">
       <input type="hidden" id="inviteToken" value="{{safeToken}}" />
       <label>Full Name</label>
-      <input type="text" id="fullName" value="{{safeName}}" required />
+      <input type="text" id="fullName" placeholder="Enter your full name" required />
       <label>Email</label>
-      <input type="email" id="email" value="{{safeEmail}}" placeholder="you@example.com" required />
-      <label>Phone Number</label>
-      <input type="tel" id="phone" value="{{safePhone}}" placeholder="+919876543210" />
+      <input type="email" id="email" placeholder="you@example.com" required />
       <label>Create Password (min 8 chars, upper, lower, number, symbol)</label>
       <input type="password" id="password" placeholder="Create a password" required />
       <button type="submit" class="btn btn-primary" style="margin-top: 14px;">Create Account &amp; Accept Invite</button>
@@ -142,6 +144,9 @@ public static class InviteDeepLinkEndpoints
       statusBox.textContent = "Creating account...";
       statusBox.style.display = "block";
 
+      const params = new URLSearchParams(window.location.search);
+      const tokenVal = document.getElementById("inviteToken").value.trim() || params.get("invite") || params.get("token") || null;
+
       try {
         const res = await fetch("/api/v1/auth/register", {
           method: "POST",
@@ -149,10 +154,10 @@ public static class InviteDeepLinkEndpoints
           body: JSON.stringify({
             fullName: document.getElementById("fullName").value.trim(),
             email: document.getElementById("email").value.trim(),
-            phone: document.getElementById("phone").value.trim() || null,
+            phone: null,
             password: document.getElementById("password").value,
             defaultCurrency: "INR",
-            inviteToken: (document.getElementById("inviteToken").value.trim() || new URLSearchParams(window.location.search).get("invite") || new URLSearchParams(window.location.search).get("token") || null)
+            inviteToken: tokenVal
           })
         });
         const data = await res.json();

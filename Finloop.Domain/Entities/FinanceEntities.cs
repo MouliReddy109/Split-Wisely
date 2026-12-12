@@ -33,7 +33,7 @@ public class Expense : BaseAuditableEntity
     public string Currency { get; set; } = "INR";
     public DateTime ExpenseDate { get; set; } = DateTime.UtcNow;
     public string? Notes { get; set; }
-    public List<string> ReceiptUris { get; set; } = new();
+    public List<string>? ReceiptUris { get; set; }
     public ICollection<ExpenseSplit> Splits { get; set; } = new List<ExpenseSplit>();
 }
 

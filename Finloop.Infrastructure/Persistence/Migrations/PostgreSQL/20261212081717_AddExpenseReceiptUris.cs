@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -15,7 +15,7 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                 name: "ReceiptUris",
                 table: "Expenses",
                 type: "text[]",
-                nullable: false);
+                nullable: true);
         }
 
         /// <inheritdoc />

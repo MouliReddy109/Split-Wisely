@@ -1,4 +1,4 @@
-﻿namespace Finloop.Application.DTOs;
+namespace Finloop.Application.DTOs;
 
 public record RegisterRequest(string FullName, string Email, string Password, string DefaultCurrency = "INR", string? Phone = null, string? InviteToken = null);
 public record LoginRequest(string Email, string Password, string? DeviceInfo = null);
@@ -23,7 +23,7 @@ public record AssignPermissionsRequest(Guid RoleId, List<string> PermissionCodes
 public record SessionDto(Guid Id, string DeviceInfo, string IpAddress, DateTime CreatedAt, DateTime ExpiresAt, bool IsActive);
 
 public record ExpenseSplitDto(Guid UserId, long OwedPaise, long PaidPaise);
-public record CreateExpenseRequest(Guid? GroupId, Guid PaidByUserId, string Title, string Category, long AmountPaise, string Currency, DateTime ExpenseDate, string? Notes, List<ExpenseSplitDto>? Splits);
+public record CreateExpenseRequest(Guid? GroupId, Guid PaidByUserId, string Title, string Category, long AmountPaise, string Currency, DateTime ExpenseDate, string? Notes, List<ExpenseSplitDto>? Splits, List<string>? ReceiptUris = null);
 public record CreateRecurringRequest(Guid? GroupId, string Title, string Category, long AmountPaise, string Currency, bool IsVariableAmount, string Frequency, DateTime NextDueDate, int? TotalInstallments);
 public record MarkPaidRequest(long? OverrideAmountPaise, DateTime? PaidDate);
 public record CreateGroupRequest(string Name, string Type, List<Guid> MemberIds, DateTime? SettleUpDate, bool SimplifyDebts = true, bool IsLocked = false);

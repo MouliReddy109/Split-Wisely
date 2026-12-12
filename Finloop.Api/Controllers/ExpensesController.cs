@@ -1,4 +1,4 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
@@ -89,6 +89,7 @@ public class ExpensesController : ControllerBase
             Currency = req.Currency.ToUpperInvariant(),
             ExpenseDate = req.ExpenseDate,
             Notes = req.Notes,
+            ReceiptUris = req.ReceiptUris ?? new List<string>(),
             Splits = (req.Splits ?? new List<ExpenseSplitDto>()).Select(s => new ExpenseSplit { UserId = s.UserId, OwedPaise = s.OwedPaise, PaidPaise = s.PaidPaise }).ToList()
         };
 
@@ -134,6 +135,7 @@ public class ExpensesController : ControllerBase
         expense.Currency = req.Currency.ToUpperInvariant();
         expense.ExpenseDate = req.ExpenseDate;
         expense.Notes = req.Notes;
+        if (req.ReceiptUris != null) expense.ReceiptUris = req.ReceiptUris;
 
         _db.ExpenseSplits.RemoveRange(expense.Splits);
         expense.Splits = (req.Splits ?? new List<ExpenseSplitDto>())

@@ -23,7 +23,19 @@ public record AssignPermissionsRequest(Guid RoleId, List<string> PermissionCodes
 public record SessionDto(Guid Id, string DeviceInfo, string IpAddress, DateTime CreatedAt, DateTime ExpiresAt, bool IsActive);
 
 public record ExpenseSplitDto(Guid UserId, long OwedPaise, long PaidPaise);
-public record CreateExpenseRequest(Guid? GroupId, Guid PaidByUserId, string Title, string Category, long AmountPaise, string Currency, DateTime ExpenseDate, string? Notes, List<ExpenseSplitDto>? Splits, List<string>? ReceiptUris = null);
+public class CreateExpenseRequest
+{
+    public Guid? GroupId { get; set; }
+    public Guid PaidByUserId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Category { get; set; } = "Other";
+    public long AmountPaise { get; set; }
+    public string Currency { get; set; } = "INR";
+    public DateTime ExpenseDate { get; set; }
+    public string? Notes { get; set; }
+    public List<ExpenseSplitDto>? Splits { get; set; }
+    public List<string>? ReceiptUris { get; set; }
+}
 public record CreateRecurringRequest(Guid? GroupId, string Title, string Category, long AmountPaise, string Currency, bool IsVariableAmount, string Frequency, DateTime NextDueDate, int? TotalInstallments);
 public record MarkPaidRequest(long? OverrideAmountPaise, DateTime? PaidDate);
 public record CreateGroupRequest(string Name, string Type, List<Guid> MemberIds, DateTime? SettleUpDate, bool SimplifyDebts = true, bool IsLocked = false);

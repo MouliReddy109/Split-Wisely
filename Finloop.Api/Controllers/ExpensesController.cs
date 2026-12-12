@@ -134,11 +134,14 @@ public class ExpensesController : ControllerBase
             Currency = req.Currency.ToUpperInvariant(),
             ExpenseDate = req.ExpenseDate,
             Notes = req.Notes,
-            Receipts = incomingUris.Select(uri => new ExpenseReceipt { Uri = uri }).ToList(),
-            Splits = (req.Splits ?? new List<ExpenseSplitDto>()).Select(s => new ExpenseSplit { UserId = s.UserId, OwedPaise = s.OwedPaise, PaidPaise = s.PaidPaise }).ToList()
+                        Splits = (req.Splits ?? new List<ExpenseSplitDto>()).Select(s => new ExpenseSplit { UserId = s.UserId, OwedPaise = s.OwedPaise, PaidPaise = s.PaidPaise }).ToList()
         };
 
         _db.Expenses.Add(expense);
+        if (incomingUris.Count > 0)
+        {
+            _db.ExpenseReceipts.AddRange(incomingUris.Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri }));
+        }
         await _db.SaveChangesAsync();
 
         expense.ReceiptUris = incomingUris;
@@ -192,9 +195,10 @@ public class ExpensesController : ControllerBase
         {
             activeUris = req.ReceiptUris.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
             _db.ExpenseReceipts.RemoveRange(expense.Receipts);
-            expense.Receipts = activeUris
-                .Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri })
-                .ToList();
+            if (activeUris.Count > 0)
+            {
+                _db.ExpenseReceipts.AddRange(activeUris.Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri }));
+            }
         }
         else
         {

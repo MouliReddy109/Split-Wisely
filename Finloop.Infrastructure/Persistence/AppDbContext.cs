@@ -27,6 +27,17 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<ExpenseReceipt>(entity =>
+        {
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Id).ValueGeneratedNever();
+            entity.HasIndex(r => r.ExpenseId);
+            entity.HasQueryFilter(r => !r.Expense.IsDeleted);
+            entity.HasOne(r => r.Expense)
+                  .WithMany(e => e.Receipts)
+                  .HasForeignKey(r => r.ExpenseId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
         builder.Entity<ApplicationUser>().HasQueryFilter(u => !u.IsDeleted);
         builder.Entity<RefreshToken>().HasQueryFilter(rt => !rt.User.IsDeleted);
         builder.Entity<GroupMember>().HasQueryFilter(gm => !gm.Group.IsDeleted);

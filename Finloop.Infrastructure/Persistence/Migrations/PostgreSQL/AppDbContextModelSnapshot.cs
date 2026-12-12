@@ -283,7 +283,6 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
             modelBuilder.Entity("Finloop.Domain.Entities.ExpenseReceipt", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")

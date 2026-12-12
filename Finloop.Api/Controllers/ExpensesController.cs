@@ -23,10 +23,11 @@ public class ExpensesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly IValidator<CreateExpenseRequest> _validator;
+    private readonly ILogger<ExpensesController> _logger;
 
-    public ExpensesController(AppDbContext db, ICurrentUserService currentUser, IValidator<CreateExpenseRequest> validator)
+    public ExpensesController(AppDbContext db, ICurrentUserService currentUser, IValidator<CreateExpenseRequest> validator, ILogger<ExpensesController> logger)
     {
-        _db = db; _currentUser = currentUser; _validator = validator;
+        _db = db; _currentUser = currentUser; _validator = validator; _logger = logger;
     }
 
     [HttpGet]
@@ -68,7 +69,6 @@ public class ExpensesController : ControllerBase
         foreach (var item in items)
         {
             item.ReceiptCount = receiptCounts.TryGetValue(item.Id, out var c) ? c : 0;
-            // Omit heavy base64 strings from list responses; loaded on demand via GET /expenses/{id}
             item.ReceiptUris = new List<string>();
         }
 
@@ -124,6 +124,9 @@ public class ExpensesController : ControllerBase
             .Where(u => !string.IsNullOrWhiteSpace(u))
             .ToList();
 
+        _logger.LogInformation("[ReceiptTrace] Create incoming: Title={Title}, Notes={Notes}, ReceiptUrisIsNull={IsNull}, Count={Count}",
+            req.Title, req.Notes, req.ReceiptUris == null, incomingUris.Count);
+
         var expense = new Expense
         {
             GroupId = req.GroupId,
@@ -134,15 +137,20 @@ public class ExpensesController : ControllerBase
             Currency = req.Currency.ToUpperInvariant(),
             ExpenseDate = req.ExpenseDate,
             Notes = req.Notes,
-                        Splits = (req.Splits ?? new List<ExpenseSplitDto>()).Select(s => new ExpenseSplit { UserId = s.UserId, OwedPaise = s.OwedPaise, PaidPaise = s.PaidPaise }).ToList()
+            Receipts = incomingUris.Select(uri => new ExpenseReceipt { Uri = uri }).ToList(),
+            Splits = (req.Splits ?? new List<ExpenseSplitDto>()).Select(s => new ExpenseSplit { UserId = s.UserId, OwedPaise = s.OwedPaise, PaidPaise = s.PaidPaise }).ToList()
         };
 
         _db.Expenses.Add(expense);
-        if (incomingUris.Count > 0)
-        {
-            _db.ExpenseReceipts.AddRange(incomingUris.Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri }));
-        }
+        var trackedReceipts = _db.ChangeTracker.Entries<ExpenseReceipt>().Count();
+        _logger.LogInformation("[ReceiptTrace] Create before SaveChanges: ExpenseId={ExpenseId}, TrackedExpenseReceipts={Tracked}",
+            expense.Id, trackedReceipts);
+
         await _db.SaveChangesAsync();
+
+        var dbCount = await _db.ExpenseReceipts.CountAsync(r => r.ExpenseId == expense.Id);
+        _logger.LogInformation("[ReceiptTrace] Create after SaveChanges: ExpenseId={ExpenseId}, DbExpenseReceiptsCount={DbCount}",
+            expense.Id, dbCount);
 
         expense.ReceiptUris = incomingUris;
         expense.ReceiptCount = incomingUris.Count;

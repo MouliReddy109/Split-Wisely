@@ -284,6 +284,29 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.ToTable("Expenses");
                 });
 
+            modelBuilder.Entity("Finloop.Domain.Entities.ExpenseReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ExpenseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Uri")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpenseId");
+
+                    b.ToTable("ExpenseReceipts");
+                });
+
             modelBuilder.Entity("Finloop.Domain.Entities.ExpenseSplit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -856,6 +879,17 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.Navigation("Group");
                 });
 
+            modelBuilder.Entity("Finloop.Domain.Entities.ExpenseReceipt", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.Expense", "Expense")
+                        .WithMany("Receipts")
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Expense");
+                });
+
             modelBuilder.Entity("Finloop.Domain.Entities.ExpenseSplit", b =>
                 {
                     b.HasOne("Finloop.Domain.Entities.Expense", "Expense")
@@ -979,6 +1013,8 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
 
             modelBuilder.Entity("Finloop.Domain.Entities.Expense", b =>
                 {
+                    b.Navigation("Receipts");
+
                     b.Navigation("Splits");
                 });
 

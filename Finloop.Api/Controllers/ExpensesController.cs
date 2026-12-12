@@ -56,7 +56,53 @@ public class ExpensesController : ControllerBase
 
         var total = await q.CountAsync();
         var items = await q.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync();
+
+        var expenseIds = items.Select(e => e.Id).ToList();
+        var receiptCounts = await _db.ExpenseReceipts
+            .AsNoTracking()
+            .Where(r => expenseIds.Contains(r.ExpenseId))
+            .GroupBy(r => r.ExpenseId)
+            .Select(g => new { ExpenseId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ExpenseId, x => x.Count);
+
+        foreach (var item in items)
+        {
+            var legacyCount = item.ReceiptUris?.Count ?? 0;
+            item.ReceiptCount = receiptCounts.TryGetValue(item.Id, out var c) ? c : legacyCount;
+            // Omit heavy base64 strings from list responses; loaded on demand via GET /expenses/{id}
+            item.ReceiptUris = new List<string>();
+        }
+
         return Ok(ApiResponse<PagedResult<Expense>>.Ok(new PagedResult<Expense> { Items = items, Page = query.Page, PageSize = query.PageSize, TotalCount = total }));
+    }
+
+    [HttpGet("{id:guid}")]
+    [HasPermission(AppPermissions.ExpensesRead)]
+    public async Task<ActionResult<ApiResponse<Expense>>> GetById(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var expense = await _db.Expenses
+            .Include(e => e.Splits)
+            .Include(e => e.Receipts)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == id && (e.CreatedBy == uid || e.PaidByUserId == uid || e.Splits.Any(s => s.UserId == uid)))
+            ?? throw new NotFoundException("Expense not found.");
+
+        var uris = expense.Receipts
+            .OrderBy(r => r.CreatedAt)
+            .Select(r => r.Uri)
+            .ToList();
+
+        if (uris.Count == 0 && expense.ReceiptUris != null && expense.ReceiptUris.Count > 0)
+        {
+            uris = expense.ReceiptUris;
+        }
+
+        expense.ReceiptUris = uris;
+        expense.ReceiptCount = uris.Count;
+        expense.Receipts = new List<ExpenseReceipt>();
+
+        return Ok(ApiResponse<Expense>.Ok(expense));
     }
 
     [HttpPost]
@@ -79,7 +125,12 @@ public class ExpensesController : ControllerBase
             var existingRecord = await _db.IdempotencyRecords.FirstOrDefaultAsync(i => i.UserId == uid && i.IdempotencyKey == idemKey && i.ExpiresAt > DateTime.UtcNow);
             if (existingRecord != null) return StatusCode(existingRecord.StatusCode, existingRecord.ResponseBody);
         }
-       var expense = new Expense
+
+        var incomingUris = (req.ReceiptUris ?? new List<string>())
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .ToList();
+
+        var expense = new Expense
         {
             GroupId = req.GroupId,
             PaidByUserId = req.PaidByUserId == Guid.Empty ? uid : req.PaidByUserId,
@@ -89,12 +140,17 @@ public class ExpensesController : ControllerBase
             Currency = req.Currency.ToUpperInvariant(),
             ExpenseDate = req.ExpenseDate,
             Notes = req.Notes,
-            ReceiptUris = req.ReceiptUris ?? new List<string>(),
+            ReceiptUris = null,
+            Receipts = incomingUris.Select(uri => new ExpenseReceipt { Uri = uri }).ToList(),
             Splits = (req.Splits ?? new List<ExpenseSplitDto>()).Select(s => new ExpenseSplit { UserId = s.UserId, OwedPaise = s.OwedPaise, PaidPaise = s.PaidPaise }).ToList()
         };
 
         _db.Expenses.Add(expense);
         await _db.SaveChangesAsync();
+
+        expense.ReceiptUris = incomingUris;
+        expense.ReceiptCount = incomingUris.Count;
+        expense.Receipts = new List<ExpenseReceipt>();
 
         if (!string.IsNullOrWhiteSpace(idemKey))
         {
@@ -108,6 +164,7 @@ public class ExpensesController : ControllerBase
         }
         return Ok(ApiResponse<Expense>.Ok(expense, "Expense created"));
     }
+
     [HttpPut("{id:guid}")]
     [HasPermission(AppPermissions.ExpensesWrite)]
     public async Task<ActionResult<ApiResponse<Expense>>> Update(Guid id, CreateExpenseRequest req)
@@ -124,6 +181,7 @@ public class ExpensesController : ControllerBase
         }
         var expense = await _db.Expenses
             .Include(e => e.Splits)
+            .Include(e => e.Receipts)
             .FirstOrDefaultAsync(e => e.Id == id && (e.CreatedBy == uid || e.PaidByUserId == uid))
             ?? throw new NotFoundException("Expense not found.");
 
@@ -135,7 +193,21 @@ public class ExpensesController : ControllerBase
         expense.Currency = req.Currency.ToUpperInvariant();
         expense.ExpenseDate = req.ExpenseDate;
         expense.Notes = req.Notes;
-        if (req.ReceiptUris != null) expense.ReceiptUris = req.ReceiptUris;
+
+        List<string> activeUris;
+        if (req.ReceiptUris != null)
+        {
+            activeUris = req.ReceiptUris.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+            _db.ExpenseReceipts.RemoveRange(expense.Receipts);
+            expense.Receipts = activeUris
+                .Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri })
+                .ToList();
+            expense.ReceiptUris = null;
+        }
+        else
+        {
+            activeUris = expense.Receipts.OrderBy(r => r.CreatedAt).Select(r => r.Uri).ToList();
+        }
 
         _db.ExpenseSplits.RemoveRange(expense.Splits);
         expense.Splits = (req.Splits ?? new List<ExpenseSplitDto>())
@@ -149,9 +221,13 @@ public class ExpensesController : ControllerBase
             .ToList();
 
         await _db.SaveChangesAsync();
+
+        expense.ReceiptUris = activeUris;
+        expense.ReceiptCount = activeUris.Count;
+        expense.Receipts = new List<ExpenseReceipt>();
+
         return Ok(ApiResponse<Expense>.Ok(expense, "Expense updated"));
     }
-
 
     [HttpDelete("{id:guid}")]
     [HasPermission(AppPermissions.ExpensesWrite)]
@@ -164,5 +240,3 @@ public class ExpensesController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { }, "Expense deleted"));
     }
 }
-
-

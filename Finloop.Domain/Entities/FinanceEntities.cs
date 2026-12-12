@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using Finloop.Domain.Common;
 namespace Finloop.Domain.Entities;
 
@@ -34,6 +35,9 @@ public class Expense : BaseAuditableEntity
     public DateTime ExpenseDate { get; set; } = DateTime.UtcNow;
     public string? Notes { get; set; }
     public List<string>? ReceiptUris { get; set; }
+    public List<ExpenseReceipt> Receipts { get; set; } = new();
+    [NotMapped]
+    public int ReceiptCount { get; set; }
     public ICollection<ExpenseSplit> Splits { get; set; } = new List<ExpenseSplit>();
 }
 
@@ -97,4 +101,12 @@ public class IdempotencyRecord
     public string ResponseBody { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAt { get; set; }
+}
+public class ExpenseReceipt
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ExpenseId { get; set; }
+    public Expense Expense { get; set; } = null!;
+    public string Uri { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

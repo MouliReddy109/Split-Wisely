@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261212082124_AddExpenseReceiptUris")]
+    [Migration("20261212082525_AddExpenseReceiptUris")]
     partial class AddExpenseReceiptUris
     {
         /// <inheritdoc />

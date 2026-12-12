@@ -34,6 +34,7 @@ public class Expense : BaseAuditableEntity
     public string Currency { get; set; } = "INR";
     public DateTime ExpenseDate { get; set; } = DateTime.UtcNow;
     public string? Notes { get; set; }
+    [NotMapped]
     public List<string>? ReceiptUris { get; set; }
     public List<ExpenseReceipt> Receipts { get; set; } = new();
     [NotMapped]

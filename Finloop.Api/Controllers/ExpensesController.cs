@@ -67,8 +67,7 @@ public class ExpensesController : ControllerBase
 
         foreach (var item in items)
         {
-            var legacyCount = item.ReceiptUris?.Count ?? 0;
-            item.ReceiptCount = receiptCounts.TryGetValue(item.Id, out var c) ? c : legacyCount;
+            item.ReceiptCount = receiptCounts.TryGetValue(item.Id, out var c) ? c : 0;
             // Omit heavy base64 strings from list responses; loaded on demand via GET /expenses/{id}
             item.ReceiptUris = new List<string>();
         }
@@ -92,11 +91,6 @@ public class ExpensesController : ControllerBase
             .OrderBy(r => r.CreatedAt)
             .Select(r => r.Uri)
             .ToList();
-
-        if (uris.Count == 0 && expense.ReceiptUris != null && expense.ReceiptUris.Count > 0)
-        {
-            uris = expense.ReceiptUris;
-        }
 
         expense.ReceiptUris = uris;
         expense.ReceiptCount = uris.Count;
@@ -140,7 +134,6 @@ public class ExpensesController : ControllerBase
             Currency = req.Currency.ToUpperInvariant(),
             ExpenseDate = req.ExpenseDate,
             Notes = req.Notes,
-            ReceiptUris = null,
             Receipts = incomingUris.Select(uri => new ExpenseReceipt { Uri = uri }).ToList(),
             Splits = (req.Splits ?? new List<ExpenseSplitDto>()).Select(s => new ExpenseSplit { UserId = s.UserId, OwedPaise = s.OwedPaise, PaidPaise = s.PaidPaise }).ToList()
         };
@@ -202,7 +195,6 @@ public class ExpensesController : ControllerBase
             expense.Receipts = activeUris
                 .Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri })
                 .ToList();
-            expense.ReceiptUris = null;
         }
         else
         {

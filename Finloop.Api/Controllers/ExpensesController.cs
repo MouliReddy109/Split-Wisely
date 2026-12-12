@@ -67,6 +67,12 @@ public class ExpensesController : ControllerBase
         if (!validation.IsValid) return BadRequest(ApiResponse<Expense>.Fail("Validation failed", validation.ToDictionary()));
 
         var uid = _currentUser.UserId!.Value;
+        if (req.GroupId.HasValue)
+        {
+            var group = await _db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == req.GroupId.Value && !g.IsDeleted);
+            if (group != null && group.IsLocked && group.CreatedBy != uid)
+                return StatusCode(403, ApiResponse<Expense>.Fail("This group is locked. Only the group creator can add or edit expenses."));
+        }
         var idemKey = Request.Headers["Idempotency-Key"].FirstOrDefault();
         if (!string.IsNullOrWhiteSpace(idemKey))
         {
@@ -109,6 +115,12 @@ public class ExpensesController : ControllerBase
         if (!validation.IsValid) return BadRequest(ApiResponse<Expense>.Fail("Validation failed", validation.ToDictionary()));
 
         var uid = _currentUser.UserId!.Value;
+        if (req.GroupId.HasValue)
+        {
+            var group = await _db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == req.GroupId.Value && !g.IsDeleted);
+            if (group != null && group.IsLocked && group.CreatedBy != uid)
+                return StatusCode(403, ApiResponse<Expense>.Fail("This group is locked. Only the group creator can add or edit expenses."));
+        }
         var expense = await _db.Expenses
             .Include(e => e.Splits)
             .FirstOrDefaultAsync(e => e.Id == id && (e.CreatedBy == uid || e.PaidByUserId == uid))
@@ -150,4 +162,5 @@ public class ExpensesController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { }, "Expense deleted"));
     }
 }
+
 

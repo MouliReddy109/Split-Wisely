@@ -26,9 +26,11 @@ public record ExpenseSplitDto(Guid UserId, long OwedPaise, long PaidPaise);
 public record CreateExpenseRequest(Guid? GroupId, Guid PaidByUserId, string Title, string Category, long AmountPaise, string Currency, DateTime ExpenseDate, string? Notes, List<ExpenseSplitDto>? Splits);
 public record CreateRecurringRequest(Guid? GroupId, string Title, string Category, long AmountPaise, string Currency, bool IsVariableAmount, string Frequency, DateTime NextDueDate, int? TotalInstallments);
 public record MarkPaidRequest(long? OverrideAmountPaise, DateTime? PaidDate);
-public record CreateGroupRequest(string Name, string Type, List<Guid> MemberIds, DateTime? SettleUpDate, bool SimplifyDebts = true);
+public record CreateGroupRequest(string Name, string Type, List<Guid> MemberIds, DateTime? SettleUpDate, bool SimplifyDebts = true, bool IsLocked = false);
+public record UpdateGroupRequest(string? Name, string? Type, List<Guid>? MemberIds, DateTime? SettleUpDate, bool? SimplifyDebts, bool? IsLocked);
 public record MatchContactsRequest(List<string>? Phones, List<string>? Emails);
 public record MatchedContactDto(Guid UserId, string FullName, string? Phone, string? Email, string? AvatarUrl);
 public record InviteUserRequest(string FullName, string? Phone, string? Email);
 public record InviteUserResponse(Guid UserId, string FullName, string? Phone, string? Email, string InviteToken, string InviteUrl, bool IsRegistered);
+
 

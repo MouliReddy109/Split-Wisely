@@ -37,6 +37,13 @@ public class RecurringController : ControllerBase
     public async Task<IActionResult> Create(CreateRecurringRequest req)
     {
         var uid = _currentUser.UserId!.Value;
+        if (req.GroupId.HasValue)
+        {
+            var group = await _db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == req.GroupId.Value && !g.IsDeleted);
+            if (group != null && group.IsLocked && group.CreatedBy != uid)
+                return StatusCode(403, ApiResponse<RecurringPayment>.Fail("This group is locked. Only the group creator can add bills."));
+        }
+
         var item = new RecurringPayment
         {
             UserId = uid, GroupId = req.GroupId, Title = req.Title.Trim(), Category = req.Category,
@@ -71,6 +78,13 @@ public class RecurringController : ControllerBase
     {
         var uid = _currentUser.UserId!.Value;
         var item = await _db.RecurringPayments.FirstOrDefaultAsync(r => r.Id == id && r.UserId == uid) ?? throw new NotFoundException("Recurring payment not found.");
+
+        if (item.GroupId.HasValue)
+        {
+            var group = await _db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == item.GroupId.Value && !g.IsDeleted);
+            if (group != null && group.IsLocked && group.CreatedBy != uid)
+                return StatusCode(403, ApiResponse<object>.Fail("This group is locked. Only the group creator can record expenses."));
+        }
 
         await using var tx = await _db.Database.BeginTransactionAsync();
         var paidAmount = req?.OverrideAmountPaise ?? item.AmountPaise;
@@ -114,13 +128,14 @@ public class GroupsController : ControllerBase
         var uid = _currentUser.UserId!.Value;
         var groups = await _db.Groups
             .AsNoTracking()
-            .Where(g => g.Members.Any(m => m.UserId == uid))
+            .Where(g => !g.IsDeleted && g.Members.Any(m => m.UserId == uid))
             .OrderByDescending(g => g.CreatedAt)
             .Select(g => new
             {
                 g.Id,
                 g.Name,
                 g.Type,
+                g.CreatedBy,
                 g.SettleUpDate,
                 g.SimplifyDebts,
                 g.IsLocked,
@@ -148,15 +163,116 @@ public class GroupsController : ControllerBase
     public async Task<IActionResult> Create(CreateGroupRequest req)
     {
         var uid = _currentUser.UserId!.Value;
-        var memberIds = req.MemberIds.Append(uid).Distinct().ToList();
+        var candidateIds = (req.MemberIds ?? new List<Guid>()).Append(uid).Distinct().ToList();
+        var validMemberIds = await _db.Users
+            .Where(u => candidateIds.Contains(u.Id) && !u.IsDeleted)
+            .Select(u => u.Id)
+            .ToListAsync();
+
         var group = new Group
         {
-            Name = req.Name.Trim(), Type = req.Type, SettleUpDate = req.SettleUpDate, SimplifyDebts = req.SimplifyDebts,
-            Members = memberIds.Select(mId => new GroupMember { UserId = mId, Role = mId == uid ? "admin" : "member" }).ToList()
+            Name = req.Name.Trim(),
+            Type = string.IsNullOrWhiteSpace(req.Type) ? "trip" : req.Type.Trim().ToLowerInvariant(),
+            SettleUpDate = req.SettleUpDate,
+            SimplifyDebts = req.SimplifyDebts,
+            IsLocked = req.IsLocked,
+            Members = validMemberIds.Select(mId => new GroupMember
+            {
+                UserId = mId,
+                Role = mId == uid ? "admin" : "member"
+            }).ToList()
         };
         _db.Groups.Add(group);
         await _db.SaveChangesAsync();
-        return Ok(ApiResponse<Group>.Ok(group, "Group created"));
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            group.Id,
+            group.Name,
+            group.Type,
+            group.CreatedBy,
+            group.SettleUpDate,
+            group.SimplifyDebts,
+            group.IsLocked,
+            group.CreatedAt
+        }, "Group created"));
+    }
+
+    [HttpPut("{id:guid}")]
+    [HasPermission(AppPermissions.GroupsManage)]
+    public async Task<IActionResult> Update(Guid id, UpdateGroupRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var group = await _db.Groups
+            .Include(g => g.Members)
+            .FirstOrDefaultAsync(g => g.Id == id && !g.IsDeleted);
+
+        if (group == null)
+            return NotFound(ApiResponse<object>.Fail("Group not found."));
+
+        var isMember = group.Members.Any(m => m.UserId == uid);
+        if (!isMember)
+            return Forbid();
+
+        var isCreator = group.CreatedBy == uid ||
+            group.Members.Any(m => m.UserId == uid && m.Role == "admin");
+
+        if (req.IsLocked.HasValue && req.IsLocked.Value != group.IsLocked && !isCreator)
+            return StatusCode(403, ApiResponse<object>.Fail("Only the group creator can lock or unlock this group."));
+
+        if (!string.IsNullOrWhiteSpace(req.Name))
+            group.Name = req.Name.Trim();
+
+        if (!string.IsNullOrWhiteSpace(req.Type))
+            group.Type = req.Type.Trim().ToLowerInvariant();
+
+        if (req.SettleUpDate.HasValue)
+            group.SettleUpDate = req.SettleUpDate.Value;
+
+        if (req.SimplifyDebts.HasValue)
+            group.SimplifyDebts = req.SimplifyDebts.Value;
+
+        if (req.IsLocked.HasValue)
+            group.IsLocked = req.IsLocked.Value;
+
+        if (req.MemberIds != null)
+        {
+            var creatorId = group.CreatedBy ?? uid;
+            var desiredIds = req.MemberIds.Append(creatorId).Distinct().ToList();
+            var validDesiredIds = await _db.Users
+                .Where(u => desiredIds.Contains(u.Id) && !u.IsDeleted)
+                .Select(u => u.Id)
+                .ToListAsync();
+
+            var validSet = validDesiredIds.ToHashSet();
+            var existingSet = group.Members.Select(m => m.UserId).ToHashSet();
+
+            var toRemove = group.Members.Where(m => m.UserId != creatorId && !validSet.Contains(m.UserId)).ToList();
+            if (toRemove.Count > 0)
+                _db.GroupMembers.RemoveRange(toRemove);
+
+            foreach (var newMemberId in validSet.Except(existingSet))
+            {
+                group.Members.Add(new GroupMember
+                {
+                    GroupId = group.Id,
+                    UserId = newMemberId,
+                    Role = "member"
+                });
+            }
+        }
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            group.Id,
+            group.Name,
+            group.Type,
+            group.CreatedBy,
+            group.SettleUpDate,
+            group.SimplifyDebts,
+            group.IsLocked,
+            group.UpdatedAt
+        }, "Group updated"));
     }
 
     public record AddGroupMembersRequest(List<Guid> MemberIds);
@@ -166,8 +282,8 @@ public class GroupsController : ControllerBase
     public async Task<IActionResult> AddMembers(Guid id, AddGroupMembersRequest req)
     {
         var uid = _currentUser.UserId!.Value;
-        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id);
-        if (group == null) return NotFound(ApiResponse<Group>.Fail("Group not found."));
+        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id && !g.IsDeleted);
+        if (group == null) return NotFound(ApiResponse<object>.Fail("Group not found."));
         if (!group.Members.Any(m => m.UserId == uid)) return Forbid();
 
         var existingIds = group.Members.Select(m => m.UserId).ToHashSet();
@@ -175,7 +291,6 @@ public class GroupsController : ControllerBase
 
         if (candidateIds.Count > 0)
         {
-            // Include both registered and invited placeholder users (!IsDeleted)
             var validUserIds = await _db.Users
                 .Where(u => candidateIds.Contains(u.Id) && !u.IsDeleted)
                 .Select(u => u.Id)
@@ -192,7 +307,7 @@ public class GroupsController : ControllerBase
             }
         }
 
-        return Ok(ApiResponse<Group>.Ok(group, "Members added"));
+        return Ok(ApiResponse<object>.Ok(new { group.Id, MemberCount = group.Members.Count }, "Members added"));
     }
 
     [HttpDelete("{id:guid}")]
@@ -200,7 +315,7 @@ public class GroupsController : ControllerBase
     public async Task<IActionResult> Delete(Guid id)
     {
         var uid = _currentUser.UserId!.Value;
-        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id);
+        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id && !g.IsDeleted);
         if (group == null) return NotFound(ApiResponse<object>.Fail("Group not found."));
         if (!group.Members.Any(m => m.UserId == uid)) return Forbid();
 

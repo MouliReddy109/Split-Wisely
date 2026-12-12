@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -11,19 +11,26 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<List<string>>(
+            migrationBuilder.AlterColumn<List<string>>(
                 name: "ReceiptUris",
                 table: "Expenses",
                 type: "text[]",
-                nullable: true);
+                nullable: true,
+                oldClrType: typeof(List<string>),
+                oldType: "text[]");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropColumn(
+            migrationBuilder.AlterColumn<List<string>>(
                 name: "ReceiptUris",
-                table: "Expenses");
+                table: "Expenses",
+                type: "text[]",
+                nullable: false,
+                oldClrType: typeof(List<string>),
+                oldType: "text[]",
+                oldNullable: true);
         }
     }
 }

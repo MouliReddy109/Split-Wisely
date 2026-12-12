@@ -151,6 +151,7 @@ public class ExpensesController : ControllerBase
         var dbCount = await _db.ExpenseReceipts.CountAsync(r => r.ExpenseId == expense.Id);
         _logger.LogInformation("[ReceiptTrace] Create after SaveChanges: ExpenseId={ExpenseId}, DbExpenseReceiptsCount={DbCount}",
             expense.Id, dbCount);
+        _db.ChangeTracker.Clear();
 
         expense.ReceiptUris = incomingUris;
         expense.ReceiptCount = incomingUris.Count;
@@ -225,6 +226,7 @@ public class ExpensesController : ControllerBase
             .ToList();
 
         await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
 
         expense.ReceiptUris = activeUris;
         expense.ReceiptCount = activeUris.Count;

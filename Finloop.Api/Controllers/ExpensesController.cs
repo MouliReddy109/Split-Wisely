@@ -23,11 +23,10 @@ public class ExpensesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly IValidator<CreateExpenseRequest> _validator;
-    private readonly ILogger<ExpensesController> _logger;
 
-    public ExpensesController(AppDbContext db, ICurrentUserService currentUser, IValidator<CreateExpenseRequest> validator, ILogger<ExpensesController> logger)
+    public ExpensesController(AppDbContext db, ICurrentUserService currentUser, IValidator<CreateExpenseRequest> validator)
     {
-        _db = db; _currentUser = currentUser; _validator = validator; _logger = logger;
+        _db = db; _currentUser = currentUser; _validator = validator;
     }
 
     [HttpGet]
@@ -124,9 +123,6 @@ public class ExpensesController : ControllerBase
             .Where(u => !string.IsNullOrWhiteSpace(u))
             .ToList();
 
-        _logger.LogInformation("[ReceiptTrace] Create incoming: Title={Title}, Notes={Notes}, ReceiptUrisIsNull={IsNull}, Count={Count}",
-            req.Title, req.Notes, req.ReceiptUris == null, incomingUris.Count);
-
         var expense = new Expense
         {
             GroupId = req.GroupId,
@@ -142,15 +138,8 @@ public class ExpensesController : ControllerBase
         };
 
         _db.Expenses.Add(expense);
-        var trackedReceipts = _db.ChangeTracker.Entries<ExpenseReceipt>().Count();
-        _logger.LogInformation("[ReceiptTrace] Create before SaveChanges: ExpenseId={ExpenseId}, TrackedExpenseReceipts={Tracked}",
-            expense.Id, trackedReceipts);
-
         await _db.SaveChangesAsync();
 
-        var dbCount = await _db.ExpenseReceipts.CountAsync(r => r.ExpenseId == expense.Id);
-        _logger.LogInformation("[ReceiptTrace] Create after SaveChanges: ExpenseId={ExpenseId}, DbExpenseReceiptsCount={DbCount}",
-            expense.Id, dbCount);
         _db.ChangeTracker.Clear();
 
         expense.ReceiptUris = incomingUris;
@@ -184,9 +173,8 @@ public class ExpensesController : ControllerBase
             if (group != null && group.IsLocked && group.CreatedBy != uid)
                 return StatusCode(403, ApiResponse<Expense>.Fail("This group is locked. Only the group creator can add or edit expenses."));
         }
+
         var expense = await _db.Expenses
-            .Include(e => e.Splits)
-            .Include(e => e.Receipts)
             .FirstOrDefaultAsync(e => e.Id == id && (e.CreatedBy == uid || e.PaidByUserId == uid))
             ?? throw new NotFoundException("Expense not found.");
 
@@ -199,23 +187,8 @@ public class ExpensesController : ControllerBase
         expense.ExpenseDate = req.ExpenseDate;
         expense.Notes = req.Notes;
 
-        List<string> activeUris;
-        if (req.ReceiptUris != null)
-        {
-            activeUris = req.ReceiptUris.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
-            _db.ExpenseReceipts.RemoveRange(expense.Receipts);
-            if (activeUris.Count > 0)
-            {
-                _db.ExpenseReceipts.AddRange(activeUris.Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri }));
-            }
-        }
-        else
-        {
-            activeUris = expense.Receipts.OrderBy(r => r.CreatedAt).Select(r => r.Uri).ToList();
-        }
-
-        _db.ExpenseSplits.RemoveRange(expense.Splits);
-        expense.Splits = (req.Splits ?? new List<ExpenseSplitDto>())
+        await _db.ExpenseSplits.Where(s => s.ExpenseId == expense.Id).ExecuteDeleteAsync();
+        var newSplits = (req.Splits ?? new List<ExpenseSplitDto>())
             .Select(s => new ExpenseSplit
             {
                 ExpenseId = expense.Id,
@@ -224,10 +197,36 @@ public class ExpensesController : ControllerBase
                 PaidPaise = s.PaidPaise
             })
             .ToList();
+        if (newSplits.Count > 0)
+        {
+            _db.ExpenseSplits.AddRange(newSplits);
+        }
+
+        List<string> activeUris;
+        if (req.ReceiptUris != null)
+        {
+            activeUris = req.ReceiptUris.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+            await _db.ExpenseReceipts.Where(r => r.ExpenseId == expense.Id).ExecuteDeleteAsync();
+            if (activeUris.Count > 0)
+            {
+                _db.ExpenseReceipts.AddRange(activeUris.Select(uri => new ExpenseReceipt { ExpenseId = expense.Id, Uri = uri }));
+            }
+        }
+        else
+        {
+            activeUris = await _db.ExpenseReceipts
+                .AsNoTracking()
+                .Where(r => r.ExpenseId == expense.Id)
+                .OrderBy(r => r.CreatedAt)
+                .Select(r => r.Uri)
+                .ToListAsync();
+        }
 
         await _db.SaveChangesAsync();
+
         _db.ChangeTracker.Clear();
 
+        expense.Splits = newSplits;
         expense.ReceiptUris = activeUris;
         expense.ReceiptCount = activeUris.Count;
         expense.Receipts = new List<ExpenseReceipt>();

@@ -126,3 +126,19 @@ public class GroupWhiteboardHistory
     public DateTime ChangedAt { get; set; } = DateTime.UtcNow;
     public string Source { get; set; } = "api";
 }
+
+public class UserEmailSettings
+{
+    public Guid UserId { get; set; }
+    public ApplicationUser User { get; set; } = null!;
+    public bool AddedToGroup { get; set; } = false;
+    public bool AddedAsFriend { get; set; } = true;
+    public bool ExpenseAdded { get; set; } = false;
+    public bool ExpenseEditedOrDeleted { get; set; } = false;
+    public bool ExpenseCommented { get; set; } = false;
+    public bool ExpenseDue { get; set; } = true;
+    public bool SomeonePaysMe { get; set; } = true;
+    public bool MonthlySummary { get; set; } = true;
+    public bool MajorProductUpdates { get; set; } = true;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

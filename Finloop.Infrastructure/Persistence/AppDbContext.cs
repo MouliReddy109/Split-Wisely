@@ -24,6 +24,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
     public DbSet<Settlement> Settlements => Set<Settlement>();
     public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<UserEmailSettings> UserEmailSettings => Set<UserEmailSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -47,6 +48,15 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
             entity.HasOne(h => h.Group)
                   .WithMany(g => g.WhiteboardHistories)
                   .HasForeignKey(h => h.GroupId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<UserEmailSettings>(entity =>
+        {
+            entity.HasKey(s => s.UserId);
+            entity.HasQueryFilter(s => !s.User.IsDeleted);
+            entity.HasOne(s => s.User)
+                  .WithOne()
+                  .HasForeignKey<UserEmailSettings>(s => s.UserId)
                   .OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<ApplicationUser>().HasQueryFilter(u => !u.IsDeleted);

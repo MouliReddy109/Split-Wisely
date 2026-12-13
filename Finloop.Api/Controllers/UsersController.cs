@@ -58,6 +58,53 @@ public class UsersController : ControllerBase
         return Ok(ApiResponse<UserProfileDto>.Ok(await MapProfileAsync(user), "Profile updated"));
     }
 
+    [HttpGet("me/email-settings")]
+    public async Task<ActionResult<ApiResponse<EmailSettingsDto>>> GetEmailSettings()
+    {
+        var uid = _currentUser.UserId!.Value;
+        var s = await _db.UserEmailSettings.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == uid);
+        var dto = s == null
+            ? new EmailSettingsDto(false, true, false, false, false, true, true, true, true)
+            : new EmailSettingsDto(
+                s.AddedToGroup,
+                s.AddedAsFriend,
+                s.ExpenseAdded,
+                s.ExpenseEditedOrDeleted,
+                s.ExpenseCommented,
+                s.ExpenseDue,
+                s.SomeonePaysMe,
+                s.MonthlySummary,
+                s.MajorProductUpdates
+            );
+        return Ok(ApiResponse<EmailSettingsDto>.Ok(dto));
+    }
+
+    [HttpPut("me/email-settings")]
+    public async Task<ActionResult<ApiResponse<EmailSettingsDto>>> UpdateEmailSettings(EmailSettingsDto req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var s = await _db.UserEmailSettings.FirstOrDefaultAsync(x => x.UserId == uid);
+        if (s == null)
+        {
+            s = new UserEmailSettings { UserId = uid };
+            _db.UserEmailSettings.Add(s);
+        }
+
+        s.AddedToGroup = req.AddedToGroup;
+        s.AddedAsFriend = req.AddedAsFriend;
+        s.ExpenseAdded = req.ExpenseAdded;
+        s.ExpenseEditedOrDeleted = req.ExpenseEditedOrDeleted;
+        s.ExpenseCommented = req.ExpenseCommented;
+        s.ExpenseDue = req.ExpenseDue;
+        s.SomeonePaysMe = req.SomeonePaysMe;
+        s.MonthlySummary = req.MonthlySummary;
+        s.MajorProductUpdates = req.MajorProductUpdates;
+        s.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<EmailSettingsDto>.Ok(req, "Email settings updated"));
+    }
+
     [HttpPost("me/change-email/request")]
     public async Task<ActionResult<ApiResponse<object>>> RequestEmailChange(RequestEmailChangeDto req)
     {

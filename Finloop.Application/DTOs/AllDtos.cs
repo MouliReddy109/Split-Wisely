@@ -44,5 +44,16 @@ public record MatchContactsRequest(List<string>? Phones, List<string>? Emails);
 public record MatchedContactDto(Guid UserId, string FullName, string? Phone, string? Email, string? AvatarUrl);
 public record InviteUserRequest(string FullName, string? Phone, string? Email);
 public record InviteUserResponse(Guid UserId, string FullName, string? Phone, string? Email, string InviteToken, string InviteUrl, bool IsRegistered);
+public record EmailSettingsDto(
+    bool AddedToGroup,
+    bool AddedAsFriend,
+    bool ExpenseAdded,
+    bool ExpenseEditedOrDeleted,
+    bool ExpenseCommented,
+    bool ExpenseDue,
+    bool SomeonePaysMe,
+    bool MonthlySummary,
+    bool MajorProductUpdates
+);
 
 

@@ -801,6 +801,46 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.ToTable("Settlements");
                 });
 
+            modelBuilder.Entity("Finloop.Domain.Entities.UserEmailSettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AddedAsFriend")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AddedToGroup")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ExpenseAdded")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ExpenseCommented")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ExpenseDue")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ExpenseEditedOrDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("MajorProductUpdates")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("MonthlySummary")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("SomeonePaysMe")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserEmailSettings");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")
@@ -965,6 +1005,17 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.Navigation("Group");
                 });
 
+            modelBuilder.Entity("Finloop.Domain.Entities.UserEmailSettings", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("Finloop.Domain.Entities.UserEmailSettings", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Finloop.Domain.Entities.RefreshToken", b =>
                 {
                     b.HasOne("Finloop.Domain.Entities.ApplicationUser", "User")
@@ -985,6 +1036,17 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                         .IsRequired();
 
                     b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.UserEmailSettings", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("Finloop.Domain.Entities.UserEmailSettings", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Finloop.Domain.Entities.RolePermission", b =>

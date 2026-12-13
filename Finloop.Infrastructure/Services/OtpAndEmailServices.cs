@@ -16,10 +16,33 @@ namespace Finloop.Infrastructure.Services;
 public class OtpService : IOtpService
 {
     private readonly AppDbContext _db;
-    public OtpService(AppDbContext db) => _db = db;
+    private readonly byte[] _otpKey;
+
+    public OtpService(AppDbContext db, IConfiguration config)
+    {
+        _db = db;
+        var secret = config["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET") ?? "finloop-otp-fallback-key";
+        _otpKey = SHA256.HashData(Encoding.UTF8.GetBytes(secret));
+    }
 
     public async Task<string> GenerateAsync(Guid userId, string purpose, TimeSpan ttl, string? targetValue = null)
     {
+        var now = DateTime.UtcNow;
+
+        if (purpose == "PasswordReset" && targetValue == null)
+        {
+            var active = await _db.OtpCodes
+                .OrderByDescending(o => o.CreatedAt)
+                .FirstOrDefaultAsync(o => o.UserId == userId && o.Purpose == purpose && !o.IsUsed && o.Attempts < 5 && o.ExpiresAt > now);
+
+            if (active != null && (active.ExpiresAt - now) > TimeSpan.FromSeconds(30))
+            {
+                var reused = TryDecryptOtp(active.TargetValue);
+                if (!string.IsNullOrEmpty(reused))
+                    return reused;
+            }
+        }
+
         var existing = await _db.OtpCodes
             .Where(o => o.UserId == userId && o.Purpose == purpose && !o.IsUsed)
             .ToListAsync();
@@ -31,8 +54,8 @@ public class OtpService : IOtpService
             UserId = userId,
             Purpose = purpose,
             CodeHash = CryptoHelper.Sha256(code),
-            TargetValue = targetValue,
-            ExpiresAt = DateTime.UtcNow.Add(ttl)
+            TargetValue = purpose == "PasswordReset" && targetValue == null ? EncryptOtp(code) : targetValue,
+            ExpiresAt = now.Add(ttl)
         });
 
         await _db.SaveChangesAsync();
@@ -56,8 +79,49 @@ public class OtpService : IOtpService
         }
 
         otp.IsUsed = true;
+        var target = otp.TargetValue;
+        if (purpose == "PasswordReset")
+            otp.TargetValue = null;
         await _db.SaveChangesAsync();
-        return (true, otp.TargetValue);
+        return (true, target);
+    }
+
+    private string EncryptOtp(string code)
+    {
+        using var aes = Aes.Create();
+        aes.Key = _otpKey;
+        aes.GenerateIV();
+        using var encryptor = aes.CreateEncryptor();
+        var plain = Encoding.UTF8.GetBytes(code);
+        var cipher = encryptor.TransformFinalBlock(plain, 0, plain.Length);
+        var combined = new byte[aes.IV.Length + cipher.Length];
+        Buffer.BlockCopy(aes.IV, 0, combined, 0, aes.IV.Length);
+        Buffer.BlockCopy(cipher, 0, combined, aes.IV.Length, cipher.Length);
+        return Convert.ToBase64String(combined);
+    }
+
+    private string? TryDecryptOtp(string? encrypted)
+    {
+        if (string.IsNullOrWhiteSpace(encrypted)) return null;
+        try
+        {
+            var combined = Convert.FromBase64String(encrypted);
+            if (combined.Length <= 16) return null;
+            using var aes = Aes.Create();
+            aes.Key = _otpKey;
+            var iv = new byte[16];
+            var cipher = new byte[combined.Length - 16];
+            Buffer.BlockCopy(combined, 0, iv, 0, 16);
+            Buffer.BlockCopy(combined, 16, cipher, 0, cipher.Length);
+            aes.IV = iv;
+            using var decryptor = aes.CreateDecryptor();
+            var plain = decryptor.TransformFinalBlock(cipher, 0, cipher.Length);
+            return Encoding.UTF8.GetString(plain);
+        }
+        catch
+        {
+            return null;
+        }
     }
 }
 

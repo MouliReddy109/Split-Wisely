@@ -1,4 +1,4 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
 using Finloop.Application.Interfaces;
@@ -320,9 +320,19 @@ public class AuthController : ControllerBase
 
     private async Task<AuthTokensDto> BuildAuthResponseAsync(ApplicationUser user, string deviceInfo)
     {
+        await EnsureDefaultEmailSettingsAsync(user.Id);
         var (accessToken, accessExp) = await _jwtService.GenerateAccessTokenAsync(user);
         var (rawRefresh, refreshEntity) = await _refreshService.IssueAsync(user, deviceInfo, _currentUser.IpAddress);
         return new AuthTokensDto(accessToken, accessExp, rawRefresh, refreshEntity.ExpiresAt, await BuildUserProfileAsync(user));
+    }
+
+    private async Task EnsureDefaultEmailSettingsAsync(Guid userId)
+    {
+        if (!await _db.UserEmailSettings.AnyAsync(s => s.UserId == userId))
+        {
+            _db.UserEmailSettings.Add(new UserEmailSettings { UserId = userId });
+            await _db.SaveChangesAsync();
+        }
     }
 
     private async Task<UserProfileDto> BuildUserProfileAsync(ApplicationUser user)

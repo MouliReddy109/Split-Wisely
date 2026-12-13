@@ -20,8 +20,18 @@ public class SecurityAndValidationTests
     public void ExpenseValidator_RejectsMismatchedSplitTotals()
     {
         var validator = new CreateExpenseValidator();
-        var req = new CreateExpenseRequest(Guid.NewGuid(), Guid.NewGuid(), "Dinner", "Food", 10000, "INR", DateTime.UtcNow, null,
-            new List<ExpenseSplitDto> { new(Guid.NewGuid(), 4000, 10000), new(Guid.NewGuid(), 4000, 0) });
+        var req = new CreateExpenseRequest
+        {
+            GroupId = Guid.NewGuid(),
+            PaidByUserId = Guid.NewGuid(),
+            Title = "Dinner",
+            Category = "Food",
+            AmountPaise = 10000,
+            Currency = "INR",
+            ExpenseDate = DateTime.UtcNow,
+            Notes = null,
+            Splits = new List<ExpenseSplitDto> { new(Guid.NewGuid(), 4000, 10000), new(Guid.NewGuid(), 4000, 0) },
+        };
         Assert.False(validator.Validate(req).IsValid);
     }
 }

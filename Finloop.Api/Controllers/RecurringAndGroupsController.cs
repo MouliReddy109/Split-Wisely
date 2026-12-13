@@ -1,4 +1,4 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
 using Finloop.Application.DTOs;
@@ -139,6 +139,7 @@ public class GroupsController : ControllerBase
                 g.SettleUpDate,
                 g.SimplifyDebts,
                 g.IsLocked,
+                g.Whiteboard,
                 g.CreatedAt,
                 Members = g.Members
                     .OrderBy(m => m.JoinedAt)
@@ -176,6 +177,7 @@ public class GroupsController : ControllerBase
             SettleUpDate = req.SettleUpDate,
             SimplifyDebts = req.SimplifyDebts,
             IsLocked = req.IsLocked,
+            Whiteboard = string.IsNullOrWhiteSpace(req.Whiteboard) ? null : req.Whiteboard.Trim(),
             Members = validMemberIds.Select(mId => new GroupMember
             {
                 UserId = mId,
@@ -193,6 +195,7 @@ public class GroupsController : ControllerBase
             group.SettleUpDate,
             group.SimplifyDebts,
             group.IsLocked,
+            group.Whiteboard,
             group.CreatedAt
         }, "Group created"));
     }
@@ -234,6 +237,9 @@ public class GroupsController : ControllerBase
         if (req.IsLocked.HasValue)
             group.IsLocked = req.IsLocked.Value;
 
+        if (req.Whiteboard != null)
+            group.Whiteboard = string.IsNullOrWhiteSpace(req.Whiteboard) ? null : req.Whiteboard.Trim();
+
         if (req.MemberIds != null)
         {
             var creatorId = group.CreatedBy ?? uid;
@@ -271,6 +277,7 @@ public class GroupsController : ControllerBase
             group.SettleUpDate,
             group.SimplifyDebts,
             group.IsLocked,
+            group.Whiteboard,
             group.UpdatedAt
         }, "Group updated"));
     }

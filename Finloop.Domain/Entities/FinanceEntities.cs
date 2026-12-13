@@ -9,6 +9,7 @@ public class Group : BaseAuditableEntity
     public DateTime? SettleUpDate { get; set; }
     public bool SimplifyDebts { get; set; } = true;
     public bool IsLocked { get; set; } = false;
+    public string? Whiteboard { get; set; }
     public ICollection<GroupMember> Members { get; set; } = new List<GroupMember>();
     public ICollection<Expense> Expenses { get; set; } = new List<Expense>();
 }

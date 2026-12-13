@@ -266,7 +266,14 @@ public class AuthController : ControllerBase
         if (user != null && user.IsActive)
         {
             var otp = await _otpService.GenerateAsync(user.Id, "PasswordReset", TimeSpan.FromMinutes(2));
-            try { await _emailService.SendForgotPasswordAsync(email, user.FullName, otp, string.Empty); } catch { }
+            try
+            {
+                await _emailService.SendForgotPasswordAsync(email, user.FullName, otp, string.Empty);
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, ApiResponse<object>.Fail("Failed to send reset code email. Please try again later."));
+            }
         }
         return Ok(ApiResponse<object>.Ok(new { }, "If an account exists for that email, a password reset code has been sent."));
     }

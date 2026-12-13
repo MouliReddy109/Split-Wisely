@@ -111,8 +111,8 @@ public class SmtpEmailService : IEmailService
 
         if (string.IsNullOrWhiteSpace(host) || host == "localhost-dev" || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
         {
-            _logger.LogInformation("[DEV EMAIL] SMTP env vars not configured. To: {To} | Subject: {Subject}", to, subject);
-            return;
+            _logger.LogError("[EMAIL] SMTP environment variables (SMTP_EMAIL / SMTP_PASSWORD) are not configured. Cannot send email to {To}.", to);
+            throw new InvalidOperationException("Email service is not configured.");
         }
 
         using var client = new SmtpClient(host, int.TryParse(portRaw, out var p) ? p : 587)

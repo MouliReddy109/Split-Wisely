@@ -265,8 +265,8 @@ public class AuthController : ControllerBase
         var user = await _userManager.FindByEmailAsync(email);
         if (user != null && user.IsActive)
         {
-            var otp = await _otpService.GenerateAsync(user.Id, "PasswordReset", TimeSpan.FromMinutes(10));
-            try { await _emailService.SendForgotPasswordAsync(email, user.FullName, otp, $"https://finloop.app/reset?email={email}&code={otp}"); } catch { }
+            var otp = await _otpService.GenerateAsync(user.Id, "PasswordReset", TimeSpan.FromMinutes(2));
+            try { await _emailService.SendForgotPasswordAsync(email, user.FullName, otp, string.Empty); } catch { }
         }
         return Ok(ApiResponse<object>.Ok(new { }, "If an account exists for that email, a password reset code has been sent."));
     }

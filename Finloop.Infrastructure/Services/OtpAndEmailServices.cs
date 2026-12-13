@@ -74,11 +74,11 @@ public class SmtpEmailService : IEmailService
             $"<h2>Hi {WebUtility.HtmlEncode(fullName)},</h2><p>Your verification code is <b>{otpCode}</b>.</p><p>Or verify directly: <a href='{verificationLink}'>Verify Email</a></p>");
 
     public Task SendForgotPasswordAsync(string toEmail, string fullName, string otpCode, string resetLink) =>
-        SendHtmlAsync(toEmail, "Reset your Finloop password",
-            $"<h2>Hi {WebUtility.HtmlEncode(fullName)},</h2><p>Your password reset code is <b>{otpCode}</b> (valid for 10 minutes).</p><p>Reset link: <a href='{resetLink}'>Reset Password</a></p>");
+        SendHtmlAsync(toEmail, "Reset your Split Wisely password",
+            $"<h2>Hi {WebUtility.HtmlEncode(fullName)},</h2><p>Your password reset code is:</p><p style='font-size:28px;font-weight:700;letter-spacing:4px;color:#059669;margin:16px 0'>{WebUtility.HtmlEncode(otpCode)}</p><p>This code is valid for <b>2 minutes</b>. Enter it in the Split Wisely app to set your new password.</p><p>If you did not request this, you can safely ignore this email.</p>");
 
     public Task SendPasswordResetConfirmationAsync(string toEmail, string fullName) =>
-        SendHtmlAsync(toEmail, "Your Finloop password was reset",
+        SendHtmlAsync(toEmail, "Your Split Wisely password was reset",
             $"<p>Hi {WebUtility.HtmlEncode(fullName)}, your password has been reset successfully. All active sessions were signed out for your security.</p>");
 
     public Task SendPasswordChangedNotificationAsync(string toEmail, string fullName) =>
@@ -87,20 +87,41 @@ public class SmtpEmailService : IEmailService
 
     private async Task SendHtmlAsync(string to, string subject, string htmlBody)
     {
-        var host = _config["Smtp:Host"];
-        if (string.IsNullOrWhiteSpace(host) || host == "localhost-dev")
+        var username =
+            Environment.GetEnvironmentVariable("SMTP_EMAIL") ??
+            Environment.GetEnvironmentVariable("SMTP_USERNAME") ??
+            Environment.GetEnvironmentVariable("SMTP_USER") ??
+            Environment.GetEnvironmentVariable("Smtp__Username");
+        var password =
+            Environment.GetEnvironmentVariable("SMTP_PASSWORD") ??
+            Environment.GetEnvironmentVariable("Smtp__Password");
+        var host =
+            Environment.GetEnvironmentVariable("SMTP_HOST") ??
+            Environment.GetEnvironmentVariable("Smtp__Host") ??
+            (!string.IsNullOrWhiteSpace(username) && !string.IsNullOrWhiteSpace(password) ? "smtp.gmail.com" : null);
+        var portRaw =
+            Environment.GetEnvironmentVariable("SMTP_PORT") ??
+            Environment.GetEnvironmentVariable("Smtp__Port") ??
+            "587";
+        var from =
+            Environment.GetEnvironmentVariable("SMTP_FROM") ??
+            Environment.GetEnvironmentVariable("Smtp__From") ??
+            username ??
+            "noreply@splitwisely.app";
+
+        if (string.IsNullOrWhiteSpace(host) || host == "localhost-dev" || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
         {
-            _logger.LogInformation("[DEV EMAIL] To: {To} | Subject: {Subject}", to, subject);
+            _logger.LogInformation("[DEV EMAIL] SMTP env vars not configured. To: {To} | Subject: {Subject}", to, subject);
             return;
         }
 
-        using var client = new SmtpClient(host, int.Parse(_config["Smtp:Port"] ?? "587"))
+        using var client = new SmtpClient(host, int.TryParse(portRaw, out var p) ? p : 587)
         {
-            Credentials = new NetworkCredential(_config["Smtp:Username"], _config["Smtp:Password"]),
+            Credentials = new NetworkCredential(username, password),
             EnableSsl = true
         };
 
-        var mail = new MailMessage(_config["Smtp:From"] ?? "noreply@finloop.app", to, subject, htmlBody)
+        var mail = new MailMessage(from, to, subject, htmlBody)
         {
             IsBodyHtml = true
         };

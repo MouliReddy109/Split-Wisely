@@ -40,7 +40,7 @@ public static class InviteDeepLinkEndpoints
                     apps = Array.Empty<string>(),
                     details = new[]
                     {
-                        new { appID = appId, paths = new[] { "/join", "/join/*" } }
+                        new { appID = appId, paths = new[] { "/join", "/join/*", "/reset-password", "/reset-password/*" } }
                     }
                 }
             };
@@ -167,6 +167,92 @@ public static class InviteDeepLinkEndpoints
         }
         statusBox.className = "status ok";
         statusBox.textContent = "Account created and linked to your group! Open Expo Go / Spli-Wisely and tap Log In with your email and password.";
+      } catch (err) {
+        statusBox.className = "status err";
+        statusBox.textContent = err.message;
+      }
+    });
+  </script>
+</body>
+</html>
+""";
+            return Results.Content(html, "text/html");
+        }).AllowAnonymous();
+
+        app.MapGet("/reset-password", (HttpContext ctx, IConfiguration config) =>
+        {
+            var email = ctx.Request.Query["email"].ToString();
+            var code = ctx.Request.Query["code"].ToString();
+            var scheme = config["DeepLinks:AppScheme"] ?? "spliwisely";
+            var qs = $"email={Uri.EscapeDataString(email)}&code={Uri.EscapeDataString(code)}";
+            var customSchemeUrl = $"{scheme}://reset-password?{qs}";
+            var safeCustomScheme = WebUtility.HtmlEncode(customSchemeUrl);
+            var safeEmail = WebUtility.HtmlEncode(email);
+            var safeCode = WebUtility.HtmlEncode(code);
+
+            var html = $$"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Reset Password - Split Wisely</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 24px; max-width: 420px; width: 100%; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    p { color: #94a3b8; font-size: 14px; line-height: 1.5; margin: 0 0 16px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 14px; margin-bottom: 14px; }
+    .btn { display: block; width: 100%; box-sizing: border-box; text-align: center; background: #059669; color: #fff; font-weight: 600; padding: 12px; border-radius: 8px; border: none; cursor: pointer; text-decoration: none; font-size: 15px; }
+    .btn-secondary { background: #334155; margin-bottom: 16px; }
+    .status { margin-top: 12px; font-size: 13px; padding: 10px; border-radius: 8px; display: none; }
+    .status.ok { display: block; background: #064e3b; color: #6ee7b7; }
+    .status.err { display: block; background: #7f1d1d; color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Reset your password</h1>
+    <p>Open the Split Wisely app or set your new password below.</p>
+    <a class="btn btn-secondary" href="{{safeCustomScheme}}">Open Split Wisely App</a>
+    <form id="resetForm">
+      <input type="hidden" id="email" value="{{safeEmail}}" />
+      <input type="hidden" id="code" value="{{safeCode}}" />
+      <label for="newPassword">New Password</label>
+      <input type="password" id="newPassword" minlength="8" required placeholder="At least 8 characters" />
+      <label for="confirmPassword">Confirm New Password</label>
+      <input type="password" id="confirmPassword" minlength="8" required placeholder="Re-enter new password" />
+      <button type="submit" class="btn">Reset Password</button>
+    </form>
+    <div id="statusBox" class="status"></div>
+  </div>
+  <script>
+    setTimeout(function() { window.location.href = "{{safeCustomScheme}}"; }, 250);
+    document.getElementById("resetForm").addEventListener("submit", async function(e) {
+      e.preventDefault();
+      const statusBox = document.getElementById("statusBox");
+      const pw = document.getElementById("newPassword").value;
+      const cpw = document.getElementById("confirmPassword").value;
+      if (pw !== cpw) {
+        statusBox.className = "status err";
+        statusBox.textContent = "Passwords do not match.";
+        return;
+      }
+      try {
+        const res = await fetch("/api/v1/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: document.getElementById("email").value,
+            code: document.getElementById("code").value,
+            newPassword: pw
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || "Reset failed");
+        statusBox.className = "status ok";
+        statusBox.textContent = "Password updated! You can now sign in on Split Wisely.";
       } catch (err) {
         statusBox.className = "status err";
         statusBox.textContent = err.message;

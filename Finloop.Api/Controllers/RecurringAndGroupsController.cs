@@ -28,7 +28,7 @@ public class RecurringController : ControllerBase
     public async Task<IActionResult> GetAll()
     {
         var uid = _currentUser.UserId!.Value;
-        var items = await _db.RecurringPayments.Where(r => r.UserId == uid && r.IsActive).OrderBy(r => r.NextDueDate).ToListAsync();
+        var items = await _db.RecurringPayments.Where(r => r.UserId == uid && !r.IsDeleted).OrderBy(r => r.NextDueDate).ToListAsync();
         return Ok(ApiResponse<List<RecurringPayment>>.Ok(items));
     }
 
@@ -147,6 +147,24 @@ public class RecurringController : ControllerBase
                 item.IsActive
             }
         }, "Payment undone"));
+    }
+
+    [HttpPost("{id:guid}/toggle-pause")]
+    [HasPermission(AppPermissions.RecurringManage)]
+    public async Task<IActionResult> TogglePause(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var item = await _db.RecurringPayments.FirstOrDefaultAsync(r => r.Id == id && r.UserId == uid && !r.IsDeleted)
+            ?? throw new NotFoundException("Recurring payment not found.");
+
+        if (item.TotalInstallments.HasValue && item.PaidInstallments >= item.TotalInstallments.Value)
+            return BadRequest(ApiResponse<object>.Fail("Completed recurring bills cannot be paused or resumed."));
+
+        item.IsActive = !item.IsActive;
+        item.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { item.Id, item.IsActive }, item.IsActive ? "Recurring bill resumed" : "Recurring bill paused"));
     }
 }
 

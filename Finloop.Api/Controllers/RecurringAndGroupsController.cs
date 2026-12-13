@@ -111,6 +111,43 @@ public class RecurringController : ControllerBase
             }
         }, "Marked as paid"));
     }
+
+    [HttpPost("{id:guid}/undo-paid")]
+    [HasPermission(AppPermissions.RecurringManage)]
+    public async Task<IActionResult> UndoPaid(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var item = await _db.RecurringPayments.FirstOrDefaultAsync(r => r.Id == id && r.UserId == uid)
+            ?? throw new NotFoundException("Recurring payment not found.");
+
+        if (item.PaidInstallments > 0)
+        {
+            item.PaidInstallments -= 1;
+            var baseDue = DateTime.SpecifyKind(item.NextDueDate, DateTimeKind.Utc);
+            item.NextDueDate = item.Frequency switch
+            {
+                "weekly" => baseDue.AddDays(-7),
+                "quarterly" => baseDue.AddMonths(-3),
+                "yearly" => baseDue.AddYears(-1),
+                _ => baseDue.AddMonths(-1)
+            };
+        }
+        item.IsActive = true;
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            recurring = new
+            {
+                item.Id,
+                item.Title,
+                item.PaidInstallments,
+                item.TotalInstallments,
+                item.NextDueDate,
+                item.IsActive
+            }
+        }, "Payment undone"));
+    }
 }
 
 [Authorize]

@@ -118,13 +118,22 @@ public class SmtpEmailService : IEmailService
         using var client = new SmtpClient(host, int.TryParse(portRaw, out var p) ? p : 587)
         {
             Credentials = new NetworkCredential(username, password),
-            EnableSsl = true
+            EnableSsl = true,
+            Timeout = 15000
         };
 
         var mail = new MailMessage(from, to, subject, htmlBody)
         {
             IsBodyHtml = true
         };
-        await client.SendMailAsync(mail);
+        try
+        {
+            await client.SendMailAsync(mail).WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[EMAIL] Failed sending email to {To} via {Host}:{Port}", to, host, portRaw);
+            throw;
+        }
     }
 }

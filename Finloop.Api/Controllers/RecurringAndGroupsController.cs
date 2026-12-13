@@ -86,28 +86,49 @@ public class RecurringController : ControllerBase
                 return StatusCode(403, ApiResponse<object>.Fail("This group is locked. Only the group creator can record expenses."));
         }
 
-        await using var tx = await _db.Database.BeginTransactionAsync();
         var paidAmount = req?.OverrideAmountPaise ?? item.AmountPaise;
+        var paidDate = req?.PaidDate.HasValue == true
+            ? DateTime.SpecifyKind(req.PaidDate.Value, DateTimeKind.Utc)
+            : DateTime.UtcNow;
         var expense = new Expense
         {
             GroupId = item.GroupId, PaidByUserId = uid, Title = item.Title, Category = item.Category,
-            AmountPaise = paidAmount, Currency = item.Currency, ExpenseDate = req?.PaidDate ?? DateTime.UtcNow, Notes = "Paid via Bills & EMIs"
+            AmountPaise = paidAmount, Currency = item.Currency, ExpenseDate = paidDate, Notes = "Paid via Bills & EMIs"
         };
         _db.Expenses.Add(expense);
 
         item.PaidInstallments += 1;
+        var baseDue = DateTime.SpecifyKind(item.NextDueDate, DateTimeKind.Utc);
         item.NextDueDate = item.Frequency switch
         {
-            "weekly" => item.NextDueDate.AddDays(7),
-            "quarterly" => item.NextDueDate.AddMonths(3),
-            "yearly" => item.NextDueDate.AddYears(1),
-            _ => item.NextDueDate.AddMonths(1)
+            "weekly" => baseDue.AddDays(7),
+            "quarterly" => baseDue.AddMonths(3),
+            "yearly" => baseDue.AddYears(1),
+            _ => baseDue.AddMonths(1)
         };
         if (item.TotalInstallments.HasValue && item.PaidInstallments >= item.TotalInstallments.Value) item.IsActive = false;
 
         await _db.SaveChangesAsync();
-        await tx.CommitAsync();
-        return Ok(ApiResponse<object>.Ok(new { recurring = item, expense }, "Marked as paid"));
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            recurring = new
+            {
+                item.Id,
+                item.Title,
+                item.PaidInstallments,
+                item.TotalInstallments,
+                item.NextDueDate,
+                item.IsActive
+            },
+            expense = new
+            {
+                expense.Id,
+                expense.Title,
+                expense.AmountPaise,
+                expense.Currency,
+                expense.ExpenseDate
+            }
+        }, "Marked as paid"));
     }
 }
 

@@ -1,6 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Mail;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Finloop.Application.Interfaces;
 using Finloop.Domain.Entities;
 using Finloop.Infrastructure.Persistence;
@@ -85,13 +88,65 @@ public class SmtpEmailService : IEmailService
         SendHtmlAsync(toEmail, "Security Alert: Password Changed",
             $"<p>Hi {WebUtility.HtmlEncode(fullName)}, your account password was recently changed. If this was not you, reset your password immediately.</p>");
 
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+
     private async Task SendHtmlAsync(string to, string subject, string htmlBody)
     {
+        var resendKey = Environment.GetEnvironmentVariable("RESEND_API_KEY");
+        var brevoKey = Environment.GetEnvironmentVariable("BREVO_API_KEY");
         var username =
             Environment.GetEnvironmentVariable("SMTP_EMAIL") ??
             Environment.GetEnvironmentVariable("SMTP_USERNAME") ??
             Environment.GetEnvironmentVariable("SMTP_USER") ??
             Environment.GetEnvironmentVariable("Smtp__Username");
+        var from =
+            Environment.GetEnvironmentVariable("SMTP_FROM") ??
+            Environment.GetEnvironmentVariable("Smtp__From") ??
+            username ??
+            "noreply@splitwisely.app";
+
+        if (!string.IsNullOrWhiteSpace(resendKey))
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", resendKey.Trim());
+            req.Content = new StringContent(
+                JsonSerializer.Serialize(new { from, to = new[] { to }, subject, html = htmlBody }),
+                Encoding.UTF8,
+                "application/json");
+            var res = await Http.SendAsync(req);
+            if (!res.IsSuccessStatusCode)
+            {
+                var errBody = await res.Content.ReadAsStringAsync();
+                _logger.LogError("[EMAIL] Resend API failed ({Status}): {Body}", (int)res.StatusCode, errBody);
+                throw new InvalidOperationException("Email provider failed.");
+            }
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(brevoKey))
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.brevo.com/v3/smtp/email");
+            req.Headers.Add("api-key", brevoKey.Trim());
+            req.Content = new StringContent(
+                JsonSerializer.Serialize(new
+                {
+                    sender = new { name = "Split Wisely", email = from },
+                    to = new[] { new { email = to } },
+                    subject,
+                    htmlContent = htmlBody
+                }),
+                Encoding.UTF8,
+                "application/json");
+            var res = await Http.SendAsync(req);
+            if (!res.IsSuccessStatusCode)
+            {
+                var errBody = await res.Content.ReadAsStringAsync();
+                _logger.LogError("[EMAIL] Brevo API failed ({Status}): {Body}", (int)res.StatusCode, errBody);
+                throw new InvalidOperationException("Email provider failed.");
+            }
+            return;
+        }
+
         var password =
             Environment.GetEnvironmentVariable("SMTP_PASSWORD") ??
             Environment.GetEnvironmentVariable("Smtp__Password");
@@ -103,15 +158,10 @@ public class SmtpEmailService : IEmailService
             Environment.GetEnvironmentVariable("SMTP_PORT") ??
             Environment.GetEnvironmentVariable("Smtp__Port") ??
             "587";
-        var from =
-            Environment.GetEnvironmentVariable("SMTP_FROM") ??
-            Environment.GetEnvironmentVariable("Smtp__From") ??
-            username ??
-            "noreply@splitwisely.app";
 
         if (string.IsNullOrWhiteSpace(host) || host == "localhost-dev" || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
         {
-            _logger.LogError("[EMAIL] SMTP environment variables (SMTP_EMAIL / SMTP_PASSWORD) are not configured. Cannot send email to {To}.", to);
+            _logger.LogError("[EMAIL] Email env vars (BREVO_API_KEY, RESEND_API_KEY, or SMTP_EMAIL/SMTP_PASSWORD) are not configured. Cannot send email to {To}.", to);
             throw new InvalidOperationException("Email service is not configured.");
         }
 

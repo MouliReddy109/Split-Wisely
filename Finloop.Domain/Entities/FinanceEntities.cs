@@ -12,6 +12,7 @@ public class Group : BaseAuditableEntity
     public string? Whiteboard { get; set; }
     public ICollection<GroupMember> Members { get; set; } = new List<GroupMember>();
     public ICollection<Expense> Expenses { get; set; } = new List<Expense>();
+    public ICollection<GroupWhiteboardHistory> WhiteboardHistories { get; set; } = new List<GroupWhiteboardHistory>();
 }
 
 public class GroupMember
@@ -111,4 +112,17 @@ public class ExpenseReceipt
     public Expense Expense { get; set; } = null!;
     public string Uri { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class GroupWhiteboardHistory
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid GroupId { get; set; }
+    public Group Group { get; set; } = null!;
+    public string? PreviousContent { get; set; }
+    public string? NewContent { get; set; }
+    public Guid ChangedByUserId { get; set; }
+    public string ChangedByName { get; set; } = string.Empty;
+    public DateTime ChangedAt { get; set; } = DateTime.UtcNow;
+    public string Source { get; set; } = "api";
 }

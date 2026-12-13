@@ -406,6 +406,42 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.ToTable("GroupMembers");
                 });
 
+            modelBuilder.Entity("Finloop.Domain.Entities.GroupWhiteboardHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ChangedByName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ChangedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NewContent")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PreviousContent")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId", "ChangedAt");
+
+                    b.ToTable("GroupWhiteboardHistories");
+                });
+
             modelBuilder.Entity("Finloop.Domain.Entities.IdempotencyRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -918,6 +954,17 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Finloop.Domain.Entities.GroupWhiteboardHistory", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.Group", "Group")
+                        .WithMany("WhiteboardHistories")
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Group");
+                });
+
             modelBuilder.Entity("Finloop.Domain.Entities.RefreshToken", b =>
                 {
                     b.HasOne("Finloop.Domain.Entities.ApplicationUser", "User")
@@ -927,6 +974,17 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.GroupWhiteboardHistory", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.Group", "Group")
+                        .WithMany("WhiteboardHistories")
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Group");
                 });
 
             modelBuilder.Entity("Finloop.Domain.Entities.RolePermission", b =>
@@ -1021,6 +1079,8 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.Navigation("Expenses");
 
                     b.Navigation("Members");
+
+                    b.Navigation("WhiteboardHistories");
                 });
 
             modelBuilder.Entity("Finloop.Domain.Entities.Permission", b =>

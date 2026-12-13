@@ -185,6 +185,23 @@ public class GroupsController : ControllerBase
             }).ToList()
         };
         _db.Groups.Add(group);
+        if (!string.IsNullOrWhiteSpace(group.Whiteboard))
+        {
+            var actorName = await _db.Users
+                .Where(u => u.Id == uid)
+                .Select(u => u.FullName ?? u.Email ?? "Member")
+                .FirstOrDefaultAsync() ?? "Member";
+            _db.GroupWhiteboardHistories.Add(new GroupWhiteboardHistory
+            {
+                GroupId = group.Id,
+                PreviousContent = null,
+                NewContent = group.Whiteboard,
+                ChangedByUserId = uid,
+                ChangedByName = actorName,
+                ChangedAt = DateTime.UtcNow,
+                Source = string.IsNullOrWhiteSpace(req.WhiteboardSource) ? "group_create" : req.WhiteboardSource.Trim()
+            });
+        }
         await _db.SaveChangesAsync();
         return Ok(ApiResponse<object>.Ok(new
         {
@@ -238,7 +255,28 @@ public class GroupsController : ControllerBase
             group.IsLocked = req.IsLocked.Value;
 
         if (req.Whiteboard != null)
-            group.Whiteboard = string.IsNullOrWhiteSpace(req.Whiteboard) ? null : req.Whiteboard.Trim();
+        {
+            var previousWhiteboard = group.Whiteboard;
+            var nextWhiteboard = string.IsNullOrWhiteSpace(req.Whiteboard) ? null : req.Whiteboard.Trim();
+            if (!string.Equals(previousWhiteboard ?? string.Empty, nextWhiteboard ?? string.Empty, StringComparison.Ordinal))
+            {
+                group.Whiteboard = nextWhiteboard;
+                var actorName = await _db.Users
+                    .Where(u => u.Id == uid)
+                    .Select(u => u.FullName ?? u.Email ?? "Member")
+                    .FirstOrDefaultAsync() ?? "Member";
+                _db.GroupWhiteboardHistories.Add(new GroupWhiteboardHistory
+                {
+                    GroupId = group.Id,
+                    PreviousContent = previousWhiteboard,
+                    NewContent = nextWhiteboard,
+                    ChangedByUserId = uid,
+                    ChangedByName = actorName,
+                    ChangedAt = DateTime.UtcNow,
+                    Source = string.IsNullOrWhiteSpace(req.WhiteboardSource) ? "group_details_whiteboard" : req.WhiteboardSource.Trim()
+                });
+            }
+        }
 
         if (req.MemberIds != null)
         {
@@ -280,6 +318,34 @@ public class GroupsController : ControllerBase
             group.Whiteboard,
             group.UpdatedAt
         }, "Group updated"));
+    }
+
+    [HttpGet("{id:guid}/whiteboard-history")]
+    public async Task<IActionResult> GetWhiteboardHistory(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var isMember = await _db.GroupMembers.AnyAsync(m => m.GroupId == id && m.UserId == uid);
+        if (!isMember)
+            return Forbid();
+
+        var history = await _db.GroupWhiteboardHistories
+            .AsNoTracking()
+            .Where(h => h.GroupId == id)
+            .OrderByDescending(h => h.ChangedAt)
+            .Select(h => new
+            {
+                h.Id,
+                h.GroupId,
+                h.PreviousContent,
+                h.NewContent,
+                h.ChangedByUserId,
+                h.ChangedByName,
+                h.ChangedAt,
+                h.Source
+            })
+            .ToListAsync();
+
+        return Ok(ApiResponse<object>.Ok(history));
     }
 
     public record AddGroupMembersRequest(List<Guid> MemberIds);

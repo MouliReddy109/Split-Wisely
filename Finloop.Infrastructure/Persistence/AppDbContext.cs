@@ -16,6 +16,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
     public DbSet<LoginAttemptLog> LoginAttemptLogs => Set<LoginAttemptLog>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
+    public DbSet<GroupWhiteboardHistory> GroupWhiteboardHistories => Set<GroupWhiteboardHistory>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<ExpenseReceipt> ExpenseReceipts => Set<ExpenseReceipt>();
     public DbSet<ExpenseSplit> ExpenseSplits => Set<ExpenseSplit>();
@@ -36,6 +37,16 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
             entity.HasOne(r => r.Expense)
                   .WithMany(e => e.Receipts)
                   .HasForeignKey(r => r.ExpenseId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<GroupWhiteboardHistory>(entity =>
+        {
+            entity.HasKey(h => h.Id);
+            entity.HasIndex(h => new { h.GroupId, h.ChangedAt });
+            entity.HasQueryFilter(h => !h.Group.IsDeleted);
+            entity.HasOne(h => h.Group)
+                  .WithMany(g => g.WhiteboardHistories)
+                  .HasForeignKey(h => h.GroupId)
                   .OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<ApplicationUser>().HasQueryFilter(u => !u.IsDeleted);

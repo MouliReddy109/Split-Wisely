@@ -55,6 +55,38 @@ public class RecurringController : ControllerBase
         return Ok(ApiResponse<RecurringPayment>.Ok(item, "Recurring bill/EMI created"));
     }
 
+    [HttpPut("{id:guid}")]
+    [HasPermission(AppPermissions.RecurringManage)]
+    public async Task<IActionResult> Update(Guid id, CreateRecurringRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var item = await _db.RecurringPayments.FirstOrDefaultAsync(r => r.Id == id && r.UserId == uid && !r.IsDeleted)
+            ?? throw new NotFoundException("Recurring payment not found.");
+
+        if (req.GroupId.HasValue)
+        {
+            var group = await _db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == req.GroupId.Value && !g.IsDeleted);
+            if (group != null && group.IsLocked && group.CreatedBy != uid)
+                return StatusCode(403, ApiResponse<RecurringPayment>.Fail("This group is locked. Only the group creator can edit bills."));
+        }
+
+        item.GroupId = req.GroupId;
+        item.Title = req.Title.Trim();
+        item.Category = req.Category;
+        item.AmountPaise = req.AmountPaise;
+        item.Currency = req.Currency.ToUpperInvariant();
+        item.IsVariableAmount = req.IsVariableAmount;
+        item.Frequency = req.Frequency.ToLowerInvariant();
+        item.NextDueDate = req.NextDueDate.Kind == DateTimeKind.Utc
+            ? req.NextDueDate
+            : req.NextDueDate.ToUniversalTime();
+        item.TotalInstallments = req.TotalInstallments;
+        item.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<RecurringPayment>.Ok(item, "Recurring bill/EMI updated"));
+    }
+
     [HttpDelete("{id:guid}")]
     [HasPermission(AppPermissions.RecurringManage)]
     public async Task<IActionResult> Delete(Guid id)

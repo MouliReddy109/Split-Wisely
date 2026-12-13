@@ -137,8 +137,8 @@ public class SmtpEmailService : IEmailService
     }
 
     public Task SendEmailVerificationAsync(string toEmail, string fullName, string otpCode, string verificationLink) =>
-        SendHtmlAsync(toEmail, "Verify your Finloop email",
-            $"<h2>Hi {WebUtility.HtmlEncode(fullName)},</h2><p>Your verification code is <b>{otpCode}</b>.</p><p>Or verify directly: <a href='{verificationLink}'>Verify Email</a></p>");
+        SendHtmlAsync(toEmail, "Verify your Split Wisely email",
+            $"<h2>Hi {WebUtility.HtmlEncode(fullName)},</h2><p>Click the button below to verify your email address (valid for <b>2 hours</b>):</p><p style='margin:20px 0'><a href='{WebUtility.HtmlEncode(verificationLink)}' style='background:#059669;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block'>Verify Email</a></p><p>Or copy and paste this link into your browser:<br/><a href='{WebUtility.HtmlEncode(verificationLink)}'>{WebUtility.HtmlEncode(verificationLink)}</a></p>");
 
     public Task SendForgotPasswordAsync(string toEmail, string fullName, string otpCode, string resetLink) =>
         SendHtmlAsync(toEmail, "Reset your Split Wisely password",

@@ -1,5 +1,8 @@
 using System.Net;
+using Finloop.Domain.Entities;
+using Finloop.Application.Interfaces;
 using Finloop.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finloop.Api.Endpoints;
@@ -179,6 +182,70 @@ public static class InviteDeepLinkEndpoints
             return Results.Content(html, "text/html");
         }).AllowAnonymous();
 
+        app.MapGet("/verify", async (HttpContext ctx, UserManager<ApplicationUser> userManager, IOtpService otpService) =>
+        {
+            var email = ctx.Request.Query["email"].ToString().Trim().ToLowerInvariant();
+            var code = ctx.Request.Query["code"].ToString().Trim();
+
+            var verified = false;
+            var message = "Invalid or expired verification link. Please request a new verification email from Account Settings.";
+
+            if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(code))
+            {
+                var user = await userManager.FindByEmailAsync(email);
+                if (user != null)
+                {
+                    if (user.EmailConfirmed)
+                    {
+                        verified = true;
+                        message = "Your email address is already verified. You can return to Split Wisely.";
+                    }
+                    else
+                    {
+                        var (valid, _) = await otpService.VerifyAndConsumeAsync(user.Id, "EmailVerification", code);
+                        if (valid)
+                        {
+                            user.EmailConfirmed = true;
+                            await userManager.UpdateAsync(user);
+                            verified = true;
+                            message = "Your email address has been verified! Return to the Split Wisely app — your profile will update automatically.";
+                        }
+                    }
+                }
+            }
+
+            var title = verified ? "Email Verified" : "Verification Failed";
+            var badgeBg = verified ? "#064e3b" : "#7f1d1d";
+            var badgeFg = verified ? "#6ee7b7" : "#fca5a5";
+            var safeMsg = WebUtility.HtmlEncode(message);
+
+            var html = $$"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{title}} - Split Wisely</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    .badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: {{badgeBg}}; color: {{badgeFg}}; margin-bottom: 14px; }
+    h1 { font-size: 22px; margin: 0 0 10px; }
+    p { color: #cbd5e1; font-size: 14px; line-height: 1.5; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">{{title}}</div>
+    <h1>{{title}}</h1>
+    <p>{{safeMsg}}</p>
+  </div>
+</body>
+</html>
+""";
+            return Results.Content(html, "text/html");
+        }).AllowAnonymous();
+
         app.MapGet("/reset-password", (HttpContext ctx, IConfiguration config) =>
         {
             var email = ctx.Request.Query["email"].ToString();
@@ -259,6 +326,70 @@ public static class InviteDeepLinkEndpoints
       }
     });
   </script>
+</body>
+</html>
+""";
+            return Results.Content(html, "text/html");
+        }).AllowAnonymous();
+
+        app.MapGet("/verify", async (HttpContext ctx, UserManager<ApplicationUser> userManager, IOtpService otpService) =>
+        {
+            var email = ctx.Request.Query["email"].ToString().Trim().ToLowerInvariant();
+            var code = ctx.Request.Query["code"].ToString().Trim();
+
+            var verified = false;
+            var message = "Invalid or expired verification link. Please request a new verification email from Account Settings.";
+
+            if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(code))
+            {
+                var user = await userManager.FindByEmailAsync(email);
+                if (user != null)
+                {
+                    if (user.EmailConfirmed)
+                    {
+                        verified = true;
+                        message = "Your email address is already verified. You can return to Split Wisely.";
+                    }
+                    else
+                    {
+                        var (valid, _) = await otpService.VerifyAndConsumeAsync(user.Id, "EmailVerification", code);
+                        if (valid)
+                        {
+                            user.EmailConfirmed = true;
+                            await userManager.UpdateAsync(user);
+                            verified = true;
+                            message = "Your email address has been verified! Return to the Split Wisely app — your profile will update automatically.";
+                        }
+                    }
+                }
+            }
+
+            var title = verified ? "Email Verified" : "Verification Failed";
+            var badgeBg = verified ? "#064e3b" : "#7f1d1d";
+            var badgeFg = verified ? "#6ee7b7" : "#fca5a5";
+            var safeMsg = WebUtility.HtmlEncode(message);
+
+            var html = $$"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{title}} - Split Wisely</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    .badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: {{badgeBg}}; color: {{badgeFg}}; margin-bottom: 14px; }
+    h1 { font-size: 22px; margin: 0 0 10px; }
+    p { color: #cbd5e1; font-size: 14px; line-height: 1.5; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">{{title}}</div>
+    <h1>{{title}}</h1>
+    <p>{{safeMsg}}</p>
+  </div>
 </body>
 </html>
 """;

@@ -159,10 +159,13 @@ public class AuthController : ControllerBase
             await EnsureUserRoleAssignedAsync(user);
         }
 
-        var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromMinutes(15));
+        var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromHours(2));
+        var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
+            ?? $"{Request.Scheme}://{Request.Host}";
+        var verificationLink = $"{baseUrl}/verify?email={Uri.EscapeDataString(email)}&code={Uri.EscapeDataString(otp)}";
         try
         {
-            await _emailService.SendEmailVerificationAsync(email, user.FullName, otp, $"https://finloop.app/verify?email={email}&code={otp}");
+            await _emailService.SendEmailVerificationAsync(email, user.FullName, otp, verificationLink);
         }
         catch
         {
@@ -251,10 +254,20 @@ public class AuthController : ControllerBase
         var user = await _userManager.FindByEmailAsync(email);
         if (user != null && !user.EmailConfirmed && user.IsActive)
         {
-            var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromMinutes(15));
-            try { await _emailService.SendEmailVerificationAsync(email, user.FullName, otp, $"https://finloop.app/verify?email={email}&code={otp}"); } catch { }
+            var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromHours(2));
+            var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
+                ?? $"{Request.Scheme}://{Request.Host}";
+            var verificationLink = $"{baseUrl}/verify?email={Uri.EscapeDataString(email)}&code={Uri.EscapeDataString(otp)}";
+            try
+            {
+                await _emailService.SendEmailVerificationAsync(email, user.FullName, otp, verificationLink);
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, ApiResponse<object>.Fail("Failed to send verification email. Please try again later."));
+            }
         }
-        return Ok(ApiResponse<object>.Ok(new { }, "If an unverified account exists for that email, a code has been sent."));
+        return Ok(ApiResponse<object>.Ok(new { }, "If an unverified account exists for that email, a verification link has been sent."));
     }
 
     [HttpPost("forgot-password")]

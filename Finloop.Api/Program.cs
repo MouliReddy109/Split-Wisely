@@ -171,7 +171,15 @@ var app = builder.Build();
 
 if (!app.Environment.IsEnvironment("Testing"))
 {
-    await DatabaseSeeder.SeedAsync(app.Services);
+    try
+    {
+        await DatabaseSeeder.SeedAsync(app.Services);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"[STARTUP SEED ERROR] {ex}");
+        throw;
+    }
 }
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });

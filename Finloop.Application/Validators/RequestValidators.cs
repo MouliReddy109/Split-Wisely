@@ -8,7 +8,13 @@ public class RegisterRequestValidator : AbstractValidator<RegisterRequest>
     {
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(150);
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(8).Matches("[A-Z]").Matches("[a-z]").Matches("[0-9]").Matches("[^a-zA-Z0-9]");
+        RuleFor(x => x.Password)
+            .NotEmpty().WithMessage("Password is required.")
+            .MinimumLength(8).WithMessage("Password must be at least 8 characters.")
+            .Matches("[A-Z]").WithMessage("Password must include at least one uppercase letter.")
+            .Matches("[a-z]").WithMessage("Password must include at least one lowercase letter.")
+            .Matches("[0-9]").WithMessage("Password must include at least one number.")
+            .Matches("[^a-zA-Z0-9]").WithMessage("Password must include at least one special character.");
         RuleFor(x => x.DefaultCurrency).NotEmpty().Length(3);
     }
 }

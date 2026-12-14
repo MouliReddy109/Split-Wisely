@@ -417,4 +417,207 @@ public class AuthController : ControllerBase
             await _userManager.AddToRoleAsync(user, "User");
         }
     }
+
+    public record GoogleExchangeRequest(string SsoToken);
+
+    [HttpGet("google/start")]
+    [AllowAnonymous]
+    public IActionResult GoogleStart([FromQuery] string? redirectUri, [FromQuery] string? deviceInfo)
+    {
+        var clientId = Environment.GetEnvironmentVariable("GOOGLE_CLIENT_ID");
+        if (string.IsNullOrWhiteSpace(clientId))
+            return StatusCode(500, ApiResponse<object>.Fail("Google SSO is not configured on the server."));
+
+        var targetRedirect = string.IsNullOrWhiteSpace(redirectUri) ? "spliwisely://google-auth" : redirectUri.Trim();
+        var config = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var secret = config["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET") ?? "finloop-sso-fallback-key";
+
+        var statePayload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            redirectUri = targetRedirect,
+            deviceInfo = string.IsNullOrWhiteSpace(deviceInfo) ? "SplitWiselyMobile" : deviceInfo.Trim(),
+            exp = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds()
+        });
+        var state = CryptoHelper.EncryptToken(statePayload, secret);
+
+        var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
+            ?? $"{Request.Scheme}://{Request.Host}";
+        var callbackUrl = $"{baseUrl}/api/v1/auth/google/callback";
+
+        var googleUrl =
+            "https://accounts.google.com/o/oauth2/v2/auth" +
+            $"?client_id={Uri.EscapeDataString(clientId.Trim())}" +
+            $"&redirect_uri={Uri.EscapeDataString(callbackUrl)}" +
+            "&response_type=code" +
+            "&scope=openid%20email%20profile" +
+            $"&state={Uri.EscapeDataString(state)}" +
+            "&prompt=select_account";
+
+        return Redirect(googleUrl);
+    }
+
+    [HttpGet("google/callback")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GoogleCallback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
+    {
+        var config = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var secret = config["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET") ?? "finloop-sso-fallback-key";
+
+        string redirectUri = "spliwisely://google-auth";
+        string deviceInfo = "SplitWiselyMobile";
+
+        var stateJson = CryptoHelper.TryDecryptToken(state, secret);
+        if (string.IsNullOrWhiteSpace(stateJson))
+            return Redirect($"{redirectUri}?error={Uri.EscapeDataString("Invalid or expired Google sign-in state.")}");
+
+        try
+        {
+            using var stateDoc = System.Text.Json.JsonDocument.Parse(stateJson);
+            if (stateDoc.RootElement.TryGetProperty("redirectUri", out var rProp) && !string.IsNullOrWhiteSpace(rProp.GetString()))
+                redirectUri = rProp.GetString()!;
+            if (stateDoc.RootElement.TryGetProperty("deviceInfo", out var dProp) && !string.IsNullOrWhiteSpace(dProp.GetString()))
+                deviceInfo = dProp.GetString()!;
+            if (stateDoc.RootElement.TryGetProperty("exp", out var eProp) && eProp.GetInt64() < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+                return Redirect($"{redirectUri}?error={Uri.EscapeDataString("Google sign-in session expired. Please try again.")}");
+        }
+        catch
+        {
+            return Redirect($"{redirectUri}?error={Uri.EscapeDataString("Invalid Google sign-in state.")}");
+        }
+
+        var sep = redirectUri.Contains('?') ? "&" : "?";
+        if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code))
+            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString(error ?? "Google sign-in was cancelled.")}");
+
+        var clientId = Environment.GetEnvironmentVariable("GOOGLE_CLIENT_ID");
+        var clientSecret = Environment.GetEnvironmentVariable("GOOGLE_CLIENT_SECRET");
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Google SSO is not configured on the server.")}");
+
+        var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
+            ?? $"{Request.Scheme}://{Request.Host}";
+        var callbackUrl = $"{baseUrl}/api/v1/auth/google/callback";
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var tokenRes = await http.PostAsync(
+            "https://oauth2.googleapis.com/token",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = code,
+                ["client_id"] = clientId.Trim(),
+                ["client_secret"] = clientSecret.Trim(),
+                ["redirect_uri"] = callbackUrl,
+                ["grant_type"] = "authorization_code"
+            })
+        );
+        var tokenBody = await tokenRes.Content.ReadAsStringAsync();
+        if (!tokenRes.IsSuccessStatusCode)
+            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Failed to authenticate with Google.")}");
+
+        string? googleAccessToken = null;
+        using (var tDoc = System.Text.Json.JsonDocument.Parse(tokenBody))
+        {
+            if (tDoc.RootElement.TryGetProperty("access_token", out var atProp))
+                googleAccessToken = atProp.GetString();
+        }
+        if (string.IsNullOrWhiteSpace(googleAccessToken))
+            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Google did not return an access token.")}");
+
+        using var userInfoReq = new HttpRequestMessage(HttpMethod.Get, "https://www.googleapis.com/oauth2/v3/userinfo");
+        userInfoReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", googleAccessToken);
+        var userInfoRes = await http.SendAsync(userInfoReq);
+        var userInfoBody = await userInfoRes.Content.ReadAsStringAsync();
+        if (!userInfoRes.IsSuccessStatusCode)
+            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Failed to load Google profile.")}");
+
+        string email = "";
+        string fullName = "";
+        string? picture = null;
+        using (var uDoc = System.Text.Json.JsonDocument.Parse(userInfoBody))
+        {
+            if (uDoc.RootElement.TryGetProperty("email", out var em)) email = (em.GetString() ?? "").Trim().ToLowerInvariant();
+            if (uDoc.RootElement.TryGetProperty("name", out var nm)) fullName = (nm.GetString() ?? "").Trim();
+            if (uDoc.RootElement.TryGetProperty("picture", out var pic)) picture = pic.GetString();
+        }
+        if (string.IsNullOrWhiteSpace(email))
+            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Google account does not have an email address.")}");
+
+        if (string.IsNullOrWhiteSpace(fullName))
+            fullName = email.Split('@')[0];
+
+        var user = await _userManager.FindByEmailAsync(email);
+        if (user != null)
+        {
+            if (user.IsDeleted || !user.IsActive)
+                return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("This account is inactive or deleted.")}");
+
+            if (!user.IsRegistered)
+            {
+                user.IsRegistered = true;
+                user.InviteToken = null;
+                user.InviteTokenExpiresAt = null;
+                if (string.IsNullOrWhiteSpace(user.FullName) || user.FullName == "Member")
+                    user.FullName = fullName;
+            }
+            user.EmailConfirmed = true;
+            if (string.IsNullOrWhiteSpace(user.AvatarUrl) && !string.IsNullOrWhiteSpace(picture))
+                user.AvatarUrl = picture;
+            user.UpdatedAt = DateTime.UtcNow;
+            await _userManager.UpdateAsync(user);
+            await EnsureUserRoleAssignedAsync(user);
+        }
+        else
+        {
+            user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                FullName = fullName,
+                AvatarUrl = picture,
+                DefaultCurrency = "INR",
+                EmailConfirmed = true,
+                IsActive = true,
+                IsRegistered = true
+            };
+            var createRes = await _userManager.CreateAsync(user);
+            if (!createRes.Succeeded)
+                return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Could not create user account.")}");
+
+            await EnsureUserRoleAssignedAsync(user);
+        }
+
+        var tokens = await BuildAuthResponseAsync(user, deviceInfo);
+        var ssoPayload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tokens,
+            exp = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()
+        });
+        var ssoToken = CryptoHelper.EncryptToken(ssoPayload, secret);
+        return Redirect($"{redirectUri}{sep}ssoToken={Uri.EscapeDataString(ssoToken)}");
+    }
+
+    [HttpPost("google/exchange")]
+    [AllowAnonymous]
+    public IActionResult GoogleExchange(GoogleExchangeRequest req)
+    {
+        var config = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var secret = config["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET") ?? "finloop-sso-fallback-key";
+
+        var json = CryptoHelper.TryDecryptToken(req.SsoToken, secret);
+        if (string.IsNullOrWhiteSpace(json))
+            throw new BusinessRuleException("Invalid or expired Google sign-in token.");
+
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        if (doc.RootElement.TryGetProperty("exp", out var expProp) && expProp.GetInt64() < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+            throw new BusinessRuleException("Google sign-in token expired.");
+
+        var tokens = System.Text.Json.JsonSerializer.Deserialize<AuthTokensDto>(
+            doc.RootElement.GetProperty("tokens").GetRawText(),
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+        );
+        if (tokens == null)
+            throw new BusinessRuleException("Invalid Google sign-in payload.");
+
+        return Ok(ApiResponse<AuthTokensDto>.Ok(tokens, "Google sign-in successful"));
+    }
 }

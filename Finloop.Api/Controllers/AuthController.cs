@@ -478,7 +478,7 @@ public class AuthController : ControllerBase
 
         var stateJson = CryptoHelper.TryDecryptToken(state, secret);
         if (string.IsNullOrWhiteSpace(stateJson))
-            return Redirect($"{redirectUri}?error={Uri.EscapeDataString("Invalid or expired Google sign-in state.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}?error={Uri.EscapeDataString("Invalid or expired Google sign-in state.")}", "Sign-in Error", "Invalid or expired Google sign-in state.");
 
         try
         {
@@ -488,21 +488,21 @@ public class AuthController : ControllerBase
             if (stateDoc.RootElement.TryGetProperty("deviceInfo", out var dProp) && !string.IsNullOrWhiteSpace(dProp.GetString()))
                 deviceInfo = dProp.GetString()!;
             if (stateDoc.RootElement.TryGetProperty("exp", out var eProp) && eProp.GetInt64() < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
-                return Redirect($"{redirectUri}?error={Uri.EscapeDataString("Google sign-in session expired. Please try again.")}");
+                return ReturnAppHandoffHtml($"{redirectUri}?error={Uri.EscapeDataString("Google sign-in session expired. Please try again.")}", "Session Expired", "Google sign-in session expired. Please try again.");
         }
         catch
         {
-            return Redirect($"{redirectUri}?error={Uri.EscapeDataString("Invalid Google sign-in state.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}?error={Uri.EscapeDataString("Invalid Google sign-in state.")}", "Sign-in Error", "Invalid Google sign-in state.");
         }
 
         var sep = redirectUri.Contains('?') ? "&" : "?";
         if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code))
-            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString(error ?? "Google sign-in was cancelled.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString(error ?? "Google sign-in was cancelled.")}", "Sign-in Cancelled", error ?? "Google sign-in was cancelled.");
 
         var clientId = Environment.GetEnvironmentVariable("GOOGLE_CLIENT_ID");
         var clientSecret = Environment.GetEnvironmentVariable("GOOGLE_CLIENT_SECRET");
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
-            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Google SSO is not configured on the server.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("Google SSO is not configured on the server.")}", "Configuration Error", "Google SSO is not configured on the server.");
 
         var scheme = Request.Host.Host.Contains("localhost", StringComparison.OrdinalIgnoreCase) ? Request.Scheme : "https";
         var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
@@ -523,7 +523,7 @@ public class AuthController : ControllerBase
         );
         var tokenBody = await tokenRes.Content.ReadAsStringAsync();
         if (!tokenRes.IsSuccessStatusCode)
-            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Failed to authenticate with Google.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("Failed to authenticate with Google.")}", "Google Auth Failed", "Failed to authenticate with Google.");
 
         string? googleAccessToken = null;
         using (var tDoc = System.Text.Json.JsonDocument.Parse(tokenBody))
@@ -532,14 +532,14 @@ public class AuthController : ControllerBase
                 googleAccessToken = atProp.GetString();
         }
         if (string.IsNullOrWhiteSpace(googleAccessToken))
-            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Google did not return an access token.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("Google did not return an access token.")}", "Google Auth Failed", "Google did not return an access token.");
 
         using var userInfoReq = new HttpRequestMessage(HttpMethod.Get, "https://www.googleapis.com/oauth2/v3/userinfo");
         userInfoReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", googleAccessToken);
         var userInfoRes = await http.SendAsync(userInfoReq);
         var userInfoBody = await userInfoRes.Content.ReadAsStringAsync();
         if (!userInfoRes.IsSuccessStatusCode)
-            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Failed to load Google profile.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("Failed to load Google profile.")}", "Google Auth Failed", "Failed to load Google profile.");
 
         string email = "";
         string fullName = "";
@@ -551,7 +551,7 @@ public class AuthController : ControllerBase
             if (uDoc.RootElement.TryGetProperty("picture", out var pic)) picture = pic.GetString();
         }
         if (string.IsNullOrWhiteSpace(email))
-            return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Google account does not have an email address.")}");
+            return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("Google account does not have an email address.")}", "Google Auth Failed", "Google account does not have an email address.");
 
         if (string.IsNullOrWhiteSpace(fullName))
             fullName = email.Split('@')[0];
@@ -560,10 +560,10 @@ public class AuthController : ControllerBase
         if (user != null)
         {
             if (user.IsDeleted || !user.IsActive)
-                return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("This account is inactive or deleted.")}");
+                return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("This account is inactive or deleted.")}", "Account Inactive", "This account is inactive or deleted.");
 
             if (user.IsRegistered && await _userManager.HasPasswordAsync(user))
-                return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("This email is registered with a password. Please sign in manually using your email and password.")}");
+                return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("This email is registered with a password. Please sign in manually using your email and password.")}", "Use Password Sign-In", "This email is registered with a password. Please sign in manually using your email and password.");
 
             if (!user.IsRegistered)
             {
@@ -595,7 +595,7 @@ public class AuthController : ControllerBase
             };
             var createRes = await _userManager.CreateAsync(user);
             if (!createRes.Succeeded)
-                return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Could not create user account.")}");
+                return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("Could not create user account.")}", "Sign-Up Failed", "Could not create user account.");
 
             await EnsureUserRoleAssignedAsync(user);
         }
@@ -608,6 +608,13 @@ public class AuthController : ControllerBase
         });
         var ssoToken = CryptoHelper.EncryptToken(ssoPayload, secret);
         var finalUrl = $"{redirectUri}{sep}ssoToken={Uri.EscapeDataString(ssoToken)}";
+        return ReturnAppHandoffHtml(finalUrl, "Signed in with Google", "Returning to Split Wisely...");
+    }
+
+    private ContentResult ReturnAppHandoffHtml(string finalUrl, string heading, string subtitle)
+    {
+        var safeHeading = System.Net.WebUtility.HtmlEncode(heading);
+        var safeSubtitle = System.Net.WebUtility.HtmlEncode(subtitle);
         var safeFinalUrl = System.Net.WebUtility.HtmlEncode(finalUrl);
         var jsFinalUrl = System.Text.Json.JsonSerializer.Serialize(finalUrl);
         var html = $$"""
@@ -616,20 +623,20 @@ public class AuthController : ControllerBase
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Returning to Split Wisely...</title>
+  <title>{{safeHeading}} - Split Wisely</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; display: flex; justify-content: center; align-items: center; min-height: 100vh; text-align: center; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px; max-width: 380px; width: 100%; }
     h1 { font-size: 20px; margin: 0 0 8px; }
-    p { color: #94a3b8; font-size: 14px; margin: 0 0 20px; }
+    p { color: #94a3b8; font-size: 14px; margin: 0 0 20px; line-height: 1.5; }
     a { display: inline-block; background: #059669; color: #fff; font-weight: 600; padding: 12px 20px; border-radius: 10px; text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Signed in with Google</h1>
-    <p>Returning to Split Wisely...</p>
-    <a href="{{safeFinalUrl}}">Continue to Split Wisely</a>
+    <h1>{{safeHeading}}</h1>
+    <p>{{safeSubtitle}}</p>
+    <a href="{{safeFinalUrl}}">Return to Split Wisely</a>
   </div>
   <script>window.location.replace({{jsFinalUrl}});</script>
 </body>

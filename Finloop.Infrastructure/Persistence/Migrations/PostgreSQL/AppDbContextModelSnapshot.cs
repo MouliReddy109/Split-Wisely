@@ -950,6 +950,12 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                         .WithMany("Expenses")
                         .HasForeignKey("GroupId");
 
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("PaidByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Group");
                 });
 
@@ -970,6 +976,12 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                         .WithMany("Splits")
                         .HasForeignKey("ExpenseId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Expense");
@@ -996,6 +1008,12 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
 
             modelBuilder.Entity("Finloop.Domain.Entities.GroupWhiteboardHistory", b =>
                 {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Finloop.Domain.Entities.Group", "Group")
                         .WithMany("WhiteboardHistories")
                         .HasForeignKey("GroupId")
@@ -1005,15 +1023,55 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.Navigation("Group");
                 });
 
-            modelBuilder.Entity("Finloop.Domain.Entities.UserEmailSettings", b =>
+            modelBuilder.Entity("Finloop.Domain.Entities.ActivityLog", b =>
                 {
-                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", "User")
-                        .WithOne()
-                        .HasForeignKey("Finloop.Domain.Entities.UserEmailSettings", "UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.IdempotencyRecord", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.OtpCode", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.RecurringPayment", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.Settlement", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("FromUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("User");
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ToUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Finloop.Domain.Entities.RefreshToken", b =>
@@ -1029,6 +1087,12 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
 
             modelBuilder.Entity("Finloop.Domain.Entities.GroupWhiteboardHistory", b =>
                 {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Finloop.Domain.Entities.Group", "Group")
                         .WithMany("WhiteboardHistories")
                         .HasForeignKey("GroupId")
@@ -1038,15 +1102,55 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.Navigation("Group");
                 });
 
-            modelBuilder.Entity("Finloop.Domain.Entities.UserEmailSettings", b =>
+            modelBuilder.Entity("Finloop.Domain.Entities.ActivityLog", b =>
                 {
-                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", "User")
-                        .WithOne()
-                        .HasForeignKey("Finloop.Domain.Entities.UserEmailSettings", "UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.IdempotencyRecord", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.OtpCode", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.RecurringPayment", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finloop.Domain.Entities.Settlement", b =>
+                {
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("FromUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("User");
+                    b.HasOne("Finloop.Domain.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ToUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Finloop.Domain.Entities.RolePermission", b =>

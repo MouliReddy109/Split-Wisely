@@ -73,6 +73,25 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
         builder.Entity<ActivityLog>().HasIndex(a => new { a.UserId, a.CreatedAt });
         builder.Entity<IdempotencyRecord>().HasIndex(i => new { i.UserId, i.IdempotencyKey }).IsUnique();
 
+        builder.Entity<Expense>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(e => e.PaidByUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<ExpenseSplit>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<RecurringPayment>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Settlement>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(s => s.FromUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Settlement>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(s => s.ToUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<ActivityLog>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<OtpCode>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(o => o.UserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<IdempotencyRecord>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(i => i.UserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<GroupWhiteboardHistory>()
+            .HasOne<ApplicationUser>().WithMany().HasForeignKey(h => h.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+
         foreach (var entityType in builder.Model.GetEntityTypes())
         {
             if (typeof(BaseAuditableEntity).IsAssignableFrom(entityType.ClrType))

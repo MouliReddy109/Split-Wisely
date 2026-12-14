@@ -449,8 +449,9 @@ public class AuthController : ControllerBase
         });
         var state = CryptoHelper.EncryptToken(statePayload, secret);
 
+        var scheme = Request.Host.Host.Contains("localhost", StringComparison.OrdinalIgnoreCase) ? Request.Scheme : "https";
         var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
-            ?? $"{Request.Scheme}://{Request.Host}";
+            ?? $"{scheme}://{Request.Host}";
         var callbackUrl = $"{baseUrl}/api/v1/auth/google/callback";
 
         var googleUrl =
@@ -503,8 +504,9 @@ public class AuthController : ControllerBase
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("Google SSO is not configured on the server.")}");
 
+        var scheme = Request.Host.Host.Contains("localhost", StringComparison.OrdinalIgnoreCase) ? Request.Scheme : "https";
         var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
-            ?? $"{Request.Scheme}://{Request.Host}";
+            ?? $"{scheme}://{Request.Host}";
         var callbackUrl = $"{baseUrl}/api/v1/auth/google/callback";
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
@@ -605,7 +607,35 @@ public class AuthController : ControllerBase
             exp = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()
         });
         var ssoToken = CryptoHelper.EncryptToken(ssoPayload, secret);
-        return Redirect($"{redirectUri}{sep}ssoToken={Uri.EscapeDataString(ssoToken)}");
+        var finalUrl = $"{redirectUri}{sep}ssoToken={Uri.EscapeDataString(ssoToken)}";
+        var safeFinalUrl = System.Net.WebUtility.HtmlEncode(finalUrl);
+        var jsFinalUrl = System.Text.Json.JsonSerializer.Serialize(finalUrl);
+        var html = $$"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Returning to Split Wisely...</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; display: flex; justify-content: center; align-items: center; min-height: 100vh; text-align: center; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px; max-width: 380px; width: 100%; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    p { color: #94a3b8; font-size: 14px; margin: 0 0 20px; }
+    a { display: inline-block; background: #059669; color: #fff; font-weight: 600; padding: 12px 20px; border-radius: 10px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Signed in with Google</h1>
+    <p>Returning to Split Wisely...</p>
+    <a href="{{safeFinalUrl}}">Continue to Split Wisely</a>
+  </div>
+  <script>window.location.replace({{jsFinalUrl}});</script>
+</body>
+</html>
+""";
+        return Content(html, "text/html");
     }
 
     [HttpPost("google/exchange")]

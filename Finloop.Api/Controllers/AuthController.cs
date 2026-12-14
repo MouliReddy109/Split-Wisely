@@ -6,6 +6,7 @@ using Finloop.Application.Mapping;
 using Finloop.Domain.Entities;
 using Finloop.Domain.Exceptions;
 using Finloop.Infrastructure.Persistence;
+using Finloop.Infrastructure.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;

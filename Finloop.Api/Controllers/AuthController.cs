@@ -187,6 +187,12 @@ public class AuthController : ControllerBase
             throw new UnauthorizedAppException("Invalid email or password.");
         }
 
+        if (!await _userManager.HasPasswordAsync(user))
+        {
+            await LogAttemptAsync(email, user.Id, false, "Google SSO account attempted password login");
+            throw new BusinessRuleException("This account uses Google Sign-In. Please tap Continue with Google.");
+        }
+
         var check = await _signInManager.CheckPasswordSignInAsync(user, req.Password, lockoutOnFailure: true);
         if (check.IsLockedOut)
         {
@@ -275,6 +281,9 @@ public class AuthController : ControllerBase
         var user = await _userManager.FindByEmailAsync(email);
         if (user != null && user.IsActive)
         {
+            if (!await _userManager.HasPasswordAsync(user))
+                return BadRequest(ApiResponse<object>.Fail("This account uses Google Sign-In. Please tap Continue with Google."));
+
             var otp = await _otpService.GenerateAsync(user.Id, "PasswordReset", TimeSpan.FromMinutes(2));
             try
             {
@@ -550,6 +559,9 @@ public class AuthController : ControllerBase
         {
             if (user.IsDeleted || !user.IsActive)
                 return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("This account is inactive or deleted.")}");
+
+            if (user.IsRegistered && await _userManager.HasPasswordAsync(user))
+                return Redirect($"{redirectUri}{sep}error={Uri.EscapeDataString("This email is registered with a password. Please sign in manually using your email and password.")}");
 
             if (!user.IsRegistered)
             {

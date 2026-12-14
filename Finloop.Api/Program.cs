@@ -56,6 +56,9 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) =>
         connectionString,
         npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3)
     );
+    options.ConfigureWarnings(w =>
+        w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)
+    );
 
     options.AddInterceptors(
         sp.GetRequiredService<AuditableEntityInterceptor>()

@@ -428,6 +428,15 @@ public class AuthController : ControllerBase
     }
 
     public record GoogleExchangeRequest(string SsoToken);
+    public record GoogleIdTokenRequest(string IdToken, string? DeviceInfo);
+
+    [HttpGet("google/config")]
+    [AllowAnonymous]
+    public IActionResult GoogleConfig()
+    {
+        var clientId = Environment.GetEnvironmentVariable("GOOGLE_CLIENT_ID") ?? "";
+        return Ok(ApiResponse<object>.Ok(new { webClientId = clientId.Trim() }));
+    }
 
     [HttpGet("google/start")]
     [AllowAnonymous]
@@ -556,14 +565,74 @@ public class AuthController : ControllerBase
         if (string.IsNullOrWhiteSpace(fullName))
             fullName = email.Split('@')[0];
 
+        var (tokens, authError) = await CompleteGoogleLoginAsync(email, fullName, picture, deviceInfo);
+        if (authError != null || tokens == null)
+            return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString(authError ?? "Google sign-in failed.")}", "Sign-In Failed", authError ?? "Google sign-in failed.");
+
+        var ssoPayload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tokens,
+            exp = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()
+        });
+        var ssoToken = CryptoHelper.EncryptToken(ssoPayload, secret);
+        var finalUrl = $"{redirectUri}{sep}ssoToken={Uri.EscapeDataString(ssoToken)}";
+        return ReturnAppHandoffHtml(finalUrl, "Signed in with Google", "Returning to Split Wisely...");
+    }
+
+    [HttpPost("google/id-token")]
+    [AllowAnonymous]
+    public async Task<ActionResult<ApiResponse<AuthTokensDto>>> GoogleIdToken(GoogleIdTokenRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.IdToken))
+            throw new BusinessRuleException("Google ID token is required.");
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var infoRes = await http.GetAsync($"https://oauth2.googleapis.com/tokeninfo?id_token={Uri.EscapeDataString(req.IdToken.Trim())}");
+        var infoBody = await infoRes.Content.ReadAsStringAsync();
+        if (!infoRes.IsSuccessStatusCode)
+            throw new UnauthorizedAppException("Invalid Google ID token.");
+
+        string email = "";
+        string fullName = "";
+        string? picture = null;
+        string aud = "";
+        using (var doc = System.Text.Json.JsonDocument.Parse(infoBody))
+        {
+            if (doc.RootElement.TryGetProperty("email", out var em)) email = (em.GetString() ?? "").Trim().ToLowerInvariant();
+            if (doc.RootElement.TryGetProperty("name", out var nm)) fullName = (nm.GetString() ?? "").Trim();
+            if (doc.RootElement.TryGetProperty("picture", out var pic)) picture = pic.GetString();
+            if (doc.RootElement.TryGetProperty("aud", out var a)) aud = (a.GetString() ?? "").Trim();
+        }
+
+        var expectedClientId = Environment.GetEnvironmentVariable("GOOGLE_CLIENT_ID")?.Trim();
+        if (!string.IsNullOrWhiteSpace(expectedClientId) && !string.Equals(aud, expectedClientId, StringComparison.Ordinal))
+            throw new UnauthorizedAppException("Google token audience mismatch.");
+
+        if (string.IsNullOrWhiteSpace(email))
+            throw new BusinessRuleException("Google account does not have an email address.");
+
+        if (string.IsNullOrWhiteSpace(fullName))
+            fullName = email.Split('@')[0];
+
+        var deviceInfo = string.IsNullOrWhiteSpace(req.DeviceInfo) ? _currentUser.UserAgent : req.DeviceInfo.Trim();
+        var (tokens, authError) = await CompleteGoogleLoginAsync(email, fullName, picture, deviceInfo);
+        if (authError != null || tokens == null)
+            throw new BusinessRuleException(authError ?? "Google sign-in failed.");
+
+        return Ok(ApiResponse<AuthTokensDto>.Ok(tokens, "Google sign-in successful"));
+    }
+
+    private async Task<(AuthTokensDto? Tokens, string? Error)> CompleteGoogleLoginAsync(
+        string email, string fullName, string? picture, string deviceInfo)
+    {
         var user = await _userManager.FindByEmailAsync(email);
         if (user != null)
         {
             if (user.IsDeleted || !user.IsActive)
-                return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("This account is inactive or deleted.")}", "Account Inactive", "This account is inactive or deleted.");
+                return (null, "This account is inactive or deleted.");
 
             if (user.IsRegistered && await _userManager.HasPasswordAsync(user))
-                return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("This email is registered with a password. Please sign in manually using your email and password.")}", "Use Password Sign-In", "This email is registered with a password. Please sign in manually using your email and password.");
+                return (null, "This email is registered with a password. Please sign in manually using your email and password.");
 
             if (!user.IsRegistered)
             {
@@ -595,20 +664,12 @@ public class AuthController : ControllerBase
             };
             var createRes = await _userManager.CreateAsync(user);
             if (!createRes.Succeeded)
-                return ReturnAppHandoffHtml($"{redirectUri}{sep}error={Uri.EscapeDataString("Could not create user account.")}", "Sign-Up Failed", "Could not create user account.");
+                return (null, "Could not create user account.");
 
             await EnsureUserRoleAssignedAsync(user);
         }
 
-        var tokens = await BuildAuthResponseAsync(user, deviceInfo);
-        var ssoPayload = System.Text.Json.JsonSerializer.Serialize(new
-        {
-            tokens,
-            exp = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()
-        });
-        var ssoToken = CryptoHelper.EncryptToken(ssoPayload, secret);
-        var finalUrl = $"{redirectUri}{sep}ssoToken={Uri.EscapeDataString(ssoToken)}";
-        return ReturnAppHandoffHtml(finalUrl, "Signed in with Google", "Returning to Split Wisely...");
+        return (await BuildAuthResponseAsync(user, deviceInfo), null);
     }
 
     private IActionResult ReturnAppHandoffHtml(string finalUrl, string _heading, string _subtitle) =>

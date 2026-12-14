@@ -160,9 +160,7 @@ public class AuthController : ControllerBase
         }
 
         var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromHours(2));
-        var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
-            ?? $"{Request.Scheme}://{Request.Host}";
-        var verificationLink = $"{baseUrl}/verify?email={Uri.EscapeDataString(email)}&code={Uri.EscapeDataString(otp)}";
+        var verificationLink = BuildEncryptedVerifyLink(email, otp);
         try
         {
             await _emailService.SendEmailVerificationAsync(email, user.FullName, otp, verificationLink);
@@ -255,9 +253,7 @@ public class AuthController : ControllerBase
         if (user != null && !user.EmailConfirmed && user.IsActive)
         {
             var otp = await _otpService.GenerateAsync(user.Id, "EmailVerification", TimeSpan.FromHours(2));
-            var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
-                ?? $"{Request.Scheme}://{Request.Host}";
-            var verificationLink = $"{baseUrl}/verify?email={Uri.EscapeDataString(email)}&code={Uri.EscapeDataString(otp)}";
+            var verificationLink = BuildEncryptedVerifyLink(email, otp);
             try
             {
                 await _emailService.SendEmailVerificationAsync(email, user.FullName, otp, verificationLink);
@@ -336,6 +332,17 @@ public class AuthController : ControllerBase
         var (valid, _) = await _otpService.VerifyAndConsumeAsync(user.Id, req.Purpose, req.Code);
         if (!valid) throw new BusinessRuleException("Invalid or expired OTP.");
         return Ok(ApiResponse<object>.Ok(new { verified = true }, "OTP verified."));
+    }
+
+    private string BuildEncryptedVerifyLink(string email, string otp)
+    {
+        var config = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var secret = config["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET") ?? "finloop-verify-fallback-key";
+        var payload = System.Text.Json.JsonSerializer.Serialize(new { email, code = otp });
+        var encryptedToken = CryptoHelper.EncryptToken(payload, secret);
+        var baseUrl = Environment.GetEnvironmentVariable("APP_PUBLIC_URL")?.TrimEnd('/')
+            ?? $"{Request.Scheme}://{Request.Host}";
+        return $"{baseUrl}/verify?token={encryptedToken}";
     }
 
     private async Task<AuthTokensDto> BuildAuthResponseAsync(ApplicationUser user, string deviceInfo)

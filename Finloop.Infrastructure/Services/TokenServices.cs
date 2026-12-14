@@ -26,6 +26,50 @@ public static class CryptoHelper
 
     public static string GenerateSecureToken(int byteCount = 48) =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(byteCount));
+
+    public static string EncryptToken(string plainText, string secret)
+    {
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes(secret));
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var plainBytes = Encoding.UTF8.GetBytes(plainText);
+        var cipherBytes = new byte[plainBytes.Length];
+        var tag = new byte[16];
+        using var aes = new AesGcm(key, 16);
+        aes.Encrypt(nonce, plainBytes, cipherBytes, tag);
+        var combined = new byte[12 + 16 + cipherBytes.Length];
+        Buffer.BlockCopy(nonce, 0, combined, 0, 12);
+        Buffer.BlockCopy(tag, 0, combined, 12, 16);
+        Buffer.BlockCopy(cipherBytes, 0, combined, 28, cipherBytes.Length);
+        return Convert.ToBase64String(combined).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+    }
+
+    public static string? TryDecryptToken(string? token, string secret)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+        try
+        {
+            var padded = token.Trim().Replace('-', '+').Replace('_', '/');
+            switch (padded.Length % 4)
+            {
+                case 2: padded += "=="; break;
+                case 3: padded += "="; break;
+            }
+            var combined = Convert.FromBase64String(padded);
+            if (combined.Length < 29) return null;
+            var key = SHA256.HashData(Encoding.UTF8.GetBytes(secret));
+            var nonce = combined.AsSpan(0, 12);
+            var tag = combined.AsSpan(12, 16);
+            var cipherBytes = combined.AsSpan(28);
+            var plainBytes = new byte[cipherBytes.Length];
+            using var aes = new AesGcm(key, 16);
+            aes.Decrypt(nonce, cipherBytes, tag, plainBytes);
+            return Encoding.UTF8.GetString(plainBytes);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }
 
 public class JwtTokenService : IJwtTokenService

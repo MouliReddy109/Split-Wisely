@@ -1,7 +1,9 @@
 using System.Net;
+using System.Text.Json;
 using Finloop.Domain.Entities;
 using Finloop.Application.Interfaces;
 using Finloop.Infrastructure.Persistence;
+using Finloop.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -182,10 +184,29 @@ public static class InviteDeepLinkEndpoints
             return Results.Content(html, "text/html");
         }).AllowAnonymous();
 
-        app.MapGet("/verify", async (HttpContext ctx, AppDbContext db, IOtpService otpService, ILoggerFactory loggerFactory) =>
+        app.MapGet("/verify", async (HttpContext ctx, AppDbContext db, IOtpService otpService, IConfiguration config, ILoggerFactory loggerFactory) =>
         {
+            var tokenParam = ctx.Request.Query["token"].ToString().Trim();
             var email = ctx.Request.Query["email"].ToString().Trim().ToLowerInvariant();
             var code = ctx.Request.Query["code"].ToString().Trim();
+
+            if (!string.IsNullOrWhiteSpace(tokenParam))
+            {
+                var secret = config["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET") ?? "finloop-verify-fallback-key";
+                var decryptedJson = CryptoHelper.TryDecryptToken(tokenParam, secret);
+                if (!string.IsNullOrWhiteSpace(decryptedJson))
+                {
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(decryptedJson);
+                        if (doc.RootElement.TryGetProperty("email", out var eProp))
+                            email = (eProp.GetString() ?? "").Trim().ToLowerInvariant();
+                        if (doc.RootElement.TryGetProperty("code", out var cProp))
+                            code = (cProp.GetString() ?? "").Trim();
+                    }
+                    catch { }
+                }
+            }
 
             var verified = false;
             var message = "Invalid or expired verification link. Please request a new verification email from Account Settings.";

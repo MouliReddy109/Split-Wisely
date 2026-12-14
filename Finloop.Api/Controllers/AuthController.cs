@@ -611,39 +611,8 @@ public class AuthController : ControllerBase
         return ReturnAppHandoffHtml(finalUrl, "Signed in with Google", "Returning to Split Wisely...");
     }
 
-    private ContentResult ReturnAppHandoffHtml(string finalUrl, string heading, string subtitle)
-    {
-        var safeHeading = System.Net.WebUtility.HtmlEncode(heading);
-        var safeSubtitle = System.Net.WebUtility.HtmlEncode(subtitle);
-        var safeFinalUrl = System.Net.WebUtility.HtmlEncode(finalUrl);
-        var jsFinalUrl = System.Text.Json.JsonSerializer.Serialize(finalUrl);
-        var html = $$"""
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{{safeHeading}} - Split Wisely</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; display: flex; justify-content: center; align-items: center; min-height: 100vh; text-align: center; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px; max-width: 380px; width: 100%; }
-    h1 { font-size: 20px; margin: 0 0 8px; }
-    p { color: #94a3b8; font-size: 14px; margin: 0 0 20px; line-height: 1.5; }
-    a { display: inline-block; background: #059669; color: #fff; font-weight: 600; padding: 12px 20px; border-radius: 10px; text-decoration: none; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>{{safeHeading}}</h1>
-    <p>{{safeSubtitle}}</p>
-    <a href="{{safeFinalUrl}}">Return to Split Wisely</a>
-  </div>
-  <script>window.location.replace({{jsFinalUrl}});</script>
-</body>
-</html>
-""";
-        return Content(html, "text/html");
-    }
+    private IActionResult ReturnAppHandoffHtml(string finalUrl, string _heading, string _subtitle) =>
+        Redirect(finalUrl);
 
     [HttpPost("google/exchange")]
     [AllowAnonymous]

@@ -28,14 +28,16 @@ public class UsersController : ControllerBase
     private readonly IRefreshTokenService _refreshService;
     private readonly IOtpService _otpService;
     private readonly IEmailService _emailService;
+    private readonly IExpoPushService _expoPush;
     private readonly AppDbContext _db;
 
     public UsersController(
         UserManager<ApplicationUser> userManager, ICurrentUserService currentUser,
-        IRefreshTokenService refreshService, IOtpService otpService, IEmailService emailService, AppDbContext db)
+        IRefreshTokenService refreshService, IOtpService otpService, IEmailService emailService,
+        IExpoPushService expoPush, AppDbContext db)
     {
         _userManager = userManager; _currentUser = currentUser; _refreshService = refreshService;
-        _otpService = otpService; _emailService = emailService; _db = db;
+        _otpService = otpService; _emailService = emailService; _expoPush = expoPush; _db = db;
     }
 
     [HttpGet("me")]
@@ -333,6 +335,50 @@ public class UsersController : ControllerBase
             await _db.SaveChangesAsync();
         }
         return Ok(ApiResponse<object>.Ok(new { cleared = true }, "Push token cleared"));
+    }
+
+    public record NotifySettlementRequest(Guid TargetUserId, long AmountPaise, string Currency, string Method, Guid? GroupId);
+
+    [HttpPost("notify-settlement")]
+    public async Task<ActionResult<ApiResponse<object>>> NotifySettlement([FromBody] NotifySettlementRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        if (req.TargetUserId == Guid.Empty || req.TargetUserId == uid)
+            return Ok(ApiResponse<object>.Ok(new { sent = false }));
+
+        var receiverToken = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == req.TargetUserId && u.ExpoPushToken != null)
+            .Select(u => u.ExpoPushToken)
+            .FirstOrDefaultAsync();
+
+        if (string.IsNullOrWhiteSpace(receiverToken))
+            return Ok(ApiResponse<object>.Ok(new { sent = false }));
+
+        var actorName = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == uid)
+            .Select(u => u.FullName ?? u.Email ?? "Someone")
+            .FirstOrDefaultAsync() ?? "Someone";
+
+        string? groupName = null;
+        if (req.GroupId.HasValue)
+        {
+            groupName = await _db.Groups.AsNoTracking()
+                .Where(g => g.Id == req.GroupId.Value && !g.IsDeleted)
+                .Select(g => g.Name)
+                .FirstOrDefaultAsync();
+        }
+
+        var major = (req.AmountPaise / 100m).ToString("0.##");
+        var title = string.IsNullOrWhiteSpace(groupName) ? "Settlement recorded" : $"Settlement in {groupName}";
+        var body = $"{actorName} recorded a {req.Currency} {major} settlement via {req.Method}.";
+        await _expoPush.SendToUsersAsync(
+            new[] { receiverToken },
+            title,
+            body,
+            "expenses",
+            new { route = req.GroupId.HasValue ? $"/groups/{req.GroupId.Value}" : "/(tabs)/activity" });
+
+        return Ok(ApiResponse<object>.Ok(new { sent = true }));
     }
 
     internal static string? NormalizePhoneE164(string? raw)

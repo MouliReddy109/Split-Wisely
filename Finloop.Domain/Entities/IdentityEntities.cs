@@ -1,4 +1,4 @@
-﻿using Finloop.Domain.Common;
+using Finloop.Domain.Common;
 using Microsoft.AspNetCore.Identity;
 
 namespace Finloop.Domain.Entities;
@@ -13,6 +13,7 @@ public class ApplicationUser : IdentityUser<Guid>
     public bool IsRegistered { get; set; } = true;
     public string? InviteToken { get; set; }
     public DateTime? InviteTokenExpiresAt { get; set; }
+    public string? ExpoPushToken { get; set; }
 
     // Audit & Soft Delete
  

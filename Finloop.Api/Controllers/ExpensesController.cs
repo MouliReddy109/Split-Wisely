@@ -23,10 +23,11 @@ public class ExpensesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly IValidator<CreateExpenseRequest> _validator;
+    private readonly IExpoPushService _expoPush;
 
-    public ExpensesController(AppDbContext db, ICurrentUserService currentUser, IValidator<CreateExpenseRequest> validator)
+    public ExpensesController(AppDbContext db, ICurrentUserService currentUser, IValidator<CreateExpenseRequest> validator, IExpoPushService expoPush)
     {
-        _db = db; _currentUser = currentUser; _validator = validator;
+        _db = db; _currentUser = currentUser; _validator = validator; _expoPush = expoPush;
     }
 
     [HttpGet]
@@ -156,6 +157,22 @@ public class ExpensesController : ControllerBase
             });
             await _db.SaveChangesAsync();
         }
+
+        if (expense.GroupId.HasValue)
+        {
+            var actorName = await _db.Users.AsNoTracking()
+                .Where(u => u.Id == uid)
+                .Select(u => u.FullName ?? u.Email ?? "Someone")
+                .FirstOrDefaultAsync() ?? "Someone";
+            var major = (expense.AmountPaise / 100m).ToString("0.##");
+            await NotifyGroupMembersAsync(
+                expense.GroupId,
+                uid,
+                $"New expense in group",
+                $"{actorName} added \"{expense.Title}\" ({expense.Currency} {major})",
+                expense.Id);
+        }
+
         return Ok(ApiResponse<Expense>.Ok(expense, "Expense created"));
     }
 
@@ -231,6 +248,17 @@ public class ExpensesController : ControllerBase
         expense.ReceiptCount = activeUris.Count;
         expense.Receipts = new List<ExpenseReceipt>();
 
+        if (expense.GroupId.HasValue)
+        {
+            var major = (expense.AmountPaise / 100m).ToString("0.##");
+            await NotifyGroupMembersAsync(
+                expense.GroupId,
+                uid,
+                "Expense updated",
+                $"\"{expense.Title}\" ({expense.Currency} {major}) was updated.",
+                expense.Id);
+        }
+
         return Ok(ApiResponse<Expense>.Ok(expense, "Expense updated"));
     }
 
@@ -240,8 +268,41 @@ public class ExpensesController : ControllerBase
     {
         var uid = _currentUser.UserId!.Value;
         var expense = await _db.Expenses.FirstOrDefaultAsync(e => e.Id == id && e.CreatedBy == uid) ?? throw new NotFoundException("Expense not found.");
+        var deletedGroupId = expense.GroupId;
+        var deletedTitle = expense.Title;
+        var deletedCurrency = expense.Currency;
+        var deletedPaise = expense.AmountPaise;
         _db.Expenses.Remove(expense);
         await _db.SaveChangesAsync();
+
+        if (deletedGroupId.HasValue)
+        {
+            var major = (deletedPaise / 100m).ToString("0.##");
+            await NotifyGroupMembersAsync(
+                deletedGroupId,
+                uid,
+                "Expense deleted",
+                $"\"{deletedTitle}\" ({deletedCurrency} {major}) was removed.");
+        }
+
         return Ok(ApiResponse<object>.Ok(new { }, "Expense deleted"));
+    }
+
+    private async Task NotifyGroupMembersAsync(Guid? groupId, Guid actorId, string title, string body, Guid? expenseId = null)
+    {
+        if (!groupId.HasValue) return;
+        try
+        {
+            var tokens = await _db.GroupMembers.AsNoTracking()
+                .Where(gm => gm.GroupId == groupId.Value && gm.UserId != actorId && gm.User.ExpoPushToken != null)
+                .Select(gm => gm.User.ExpoPushToken!)
+                .Distinct()
+                .ToListAsync();
+            if (tokens.Count > 0)
+            {
+                await _expoPush.SendToUsersAsync(tokens, title, body, "expenses", new { route = $"/groups/{groupId.Value}", expenseId });
+            }
+        }
+        catch { }
     }
 }

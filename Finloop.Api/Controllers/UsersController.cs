@@ -309,6 +309,32 @@ public class UsersController : ControllerBase
             placeholder.Id, placeholder.FullName, placeholder.PhoneNumber, cleanEmail, token, inviteUrl, false), "Invite created"));
     }
 
+    public record PushTokenRequest(string Token);
+
+    [HttpPost("push-token")]
+    public async Task<ActionResult<ApiResponse<object>>> RegisterPushToken([FromBody] PushTokenRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == uid);
+        if (user == null) return NotFound(ApiResponse<object>.Fail("User not found."));
+        user.ExpoPushToken = string.IsNullOrWhiteSpace(req.Token) ? null : req.Token.Trim();
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new { saved = !string.IsNullOrWhiteSpace(user.ExpoPushToken) }, "Push token updated"));
+    }
+
+    [HttpDelete("push-token")]
+    public async Task<ActionResult<ApiResponse<object>>> ClearPushToken()
+    {
+        var uid = _currentUser.UserId!.Value;
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == uid);
+        if (user != null && user.ExpoPushToken != null)
+        {
+            user.ExpoPushToken = null;
+            await _db.SaveChangesAsync();
+        }
+        return Ok(ApiResponse<object>.Ok(new { cleared = true }, "Push token cleared"));
+    }
+
     internal static string? NormalizePhoneE164(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;

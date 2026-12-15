@@ -23,3 +23,8 @@ public interface IEmailService
     Task SendPasswordResetConfirmationAsync(string toEmail, string fullName);
     Task SendPasswordChangedNotificationAsync(string toEmail, string fullName);
 }
+
+public interface IExpoPushService
+{
+    Task SendToUsersAsync(IEnumerable<string> expoPushTokens, string title, string body, string channelId = "expenses", object? data = null);
+}

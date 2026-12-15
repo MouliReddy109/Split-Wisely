@@ -332,13 +332,6 @@ public class GroupsController : ControllerBase
         if (req.IsLocked.HasValue && req.IsLocked.Value != group.IsLocked && !isCreator)
             return StatusCode(403, ApiResponse<object>.Fail("Only the group creator can lock or unlock this group."));
 
-        var prevName = group.Name;
-        var prevType = group.Type;
-        var prevSettleUpDate = group.SettleUpDate;
-        var prevSimplifyDebts = group.SimplifyDebts;
-        var prevIsLocked = group.IsLocked;
-        var prevWhiteboard = group.Whiteboard;
-
         if (!string.IsNullOrWhiteSpace(req.Name))
             group.Name = req.Name.Trim();
 
@@ -416,27 +409,22 @@ public class GroupsController : ControllerBase
 
             string? pushTitle = null;
             string? pushBody = null;
-            if (prevSettleUpDate != group.SettleUpDate && group.SettleUpDate.HasValue)
+            if (req.SettleUpDate.HasValue)
             {
                 pushTitle = $"Settle-by date in {group.Name}";
-                pushBody = $"{actorName} set the settle-by date to {group.SettleUpDate.Value:dd MMM yyyy}.";
+                pushBody = $"{actorName} set the settle-by date to {req.SettleUpDate.Value:dd MMM yyyy}.";
             }
-            else if (prevIsLocked != group.IsLocked)
+            else if (req.IsLocked.HasValue)
             {
-                pushTitle = group.IsLocked ? $"Group locked: {group.Name}" : $"Group unlocked: {group.Name}";
-                pushBody = $"{actorName} {(group.IsLocked ? "locked" : "unlocked")} {group.Name}.";
+                pushTitle = req.IsLocked.Value ? $"Group locked: {group.Name}" : $"Group unlocked: {group.Name}";
+                pushBody = $"{actorName} {(req.IsLocked.Value ? "locked" : "unlocked")} {group.Name}.";
             }
-            else if (!string.Equals(prevWhiteboard ?? string.Empty, group.Whiteboard ?? string.Empty, StringComparison.Ordinal))
+            else if (req.Whiteboard != null)
             {
                 pushTitle = $"Whiteboard updated in {group.Name}";
                 pushBody = $"{actorName} updated the whiteboard in {group.Name}.";
             }
-            else if (!string.Equals(prevName, group.Name, StringComparison.Ordinal))
-            {
-                pushTitle = $"Group renamed to {group.Name}";
-                pushBody = $"{actorName} renamed \"{prevName}\" to \"{group.Name}\".";
-            }
-            else if (!string.Equals(prevType, group.Type, StringComparison.Ordinal) || prevSimplifyDebts != group.SimplifyDebts)
+            else if (!string.IsNullOrWhiteSpace(req.Name) || !string.IsNullOrWhiteSpace(req.Type) || req.SimplifyDebts.HasValue)
             {
                 pushTitle = $"Group settings updated: {group.Name}";
                 pushBody = $"{actorName} updated settings for {group.Name}.";

@@ -57,9 +57,19 @@ public static class InviteDeepLinkEndpoints
             var token = !string.IsNullOrWhiteSpace(ctx.Request.Query["invite"])
                 ? ctx.Request.Query["invite"].ToString()
                 : ctx.Request.Query["token"].ToString();
+            var groupId = ctx.Request.Query["groupId"].ToString().Trim();
             var name = ctx.Request.Query["name"].ToString();
             var phone = ctx.Request.Query["phone"].ToString();
             var email = ctx.Request.Query["email"].ToString();
+            var groupName = "";
+
+            if (Guid.TryParse(groupId, out var parsedGroupId))
+            {
+                groupName = await db.Groups.AsNoTracking()
+                    .Where(g => g.Id == parsedGroupId && !g.IsDeleted)
+                    .Select(g => g.Name)
+                    .FirstOrDefaultAsync() ?? "";
+            }
 
             if (!string.IsNullOrWhiteSpace(token))
             {
@@ -79,10 +89,10 @@ public static class InviteDeepLinkEndpoints
                 }
             }
 
-            var scheme = config["DeepLinks:AppScheme"] ?? "splitwisely";
+            var scheme = config["DeepLinks:AppScheme"] ?? "spliwisely";
             var packageName = config["DeepLinks:AndroidPackageName"] ?? "com.mouli.splitwisely";
 
-            var qs = $"invite={Uri.EscapeDataString(token)}&token={Uri.EscapeDataString(token)}&name={Uri.EscapeDataString(name)}&phone={Uri.EscapeDataString(phone)}&email={Uri.EscapeDataString(email)}";
+            var qs = $"invite={Uri.EscapeDataString(token)}&token={Uri.EscapeDataString(token)}&groupId={Uri.EscapeDataString(groupId)}&name={Uri.EscapeDataString(name)}&phone={Uri.EscapeDataString(phone)}&email={Uri.EscapeDataString(email)}";
             var customSchemeUrl = $"{scheme}://join?{qs}";
 
             var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
@@ -90,6 +100,9 @@ public static class InviteDeepLinkEndpoints
             var androidIntentUrl = $"intent://join?{qs}#Intent;scheme={scheme};package={packageName};S.browser_fallback_url={Uri.EscapeDataString(webFallbackUrl)};end";
 
             var safeToken = WebUtility.HtmlEncode(token);
+            var safeHeading = string.IsNullOrWhiteSpace(groupName)
+                ? "You're invited to Split Wisely!"
+                : $"You're invited to join \"{WebUtility.HtmlEncode(groupName)}\"!";
             var safeCustomScheme = WebUtility.HtmlEncode(customSchemeUrl);
             var safeAndroidIntent = WebUtility.HtmlEncode(androidIntentUrl);
 
@@ -118,7 +131,7 @@ public static class InviteDeepLinkEndpoints
 </head>
 <body>
   <div class="card">
-    <h1>You're invited to Spli-Wisely!</h1>
+    <h1>{{safeHeading}}</h1>
     <p>Create your account below to accept the invite and sync your group expenses automatically.</p>
 
     <form id="claimForm" autocomplete="off">
@@ -155,7 +168,10 @@ public static class InviteDeepLinkEndpoints
       try {
         const res = await fetch("/api/v1/auth/register", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-App-Client": "spliwisely-mobile-v1"
+          },
           body: JSON.stringify({
             fullName: document.getElementById("fullName").value.trim(),
             email: document.getElementById("email").value.trim(),
@@ -340,7 +356,10 @@ public static class InviteDeepLinkEndpoints
       try {
         const res = await fetch("/api/v1/auth/reset-password", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-App-Client": "spliwisely-mobile-v1"
+          },
           body: JSON.stringify({
             email: document.getElementById("email").value,
             code: document.getElementById("code").value,

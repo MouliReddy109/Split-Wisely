@@ -472,6 +472,22 @@ public class GroupsController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { group.Id, MemberCount = group.Members.Count }, "Members added"));
     }
 
+    [HttpPost("{id:guid}/join")]
+    public async Task<IActionResult> JoinViaLink(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id && !g.IsDeleted);
+        if (group == null) return NotFound(ApiResponse<object>.Fail("Group not found."));
+
+        if (!group.Members.Any(m => m.UserId == uid))
+        {
+            group.Members.Add(new GroupMember { GroupId = group.Id, UserId = uid, Role = "member" });
+            await _db.SaveChangesAsync();
+        }
+
+        return Ok(ApiResponse<object>.Ok(new { group.Id, group.Name, MemberCount = group.Members.Count }, "Joined group"));
+    }
+
     [HttpDelete("{id:guid}")]
     [HasPermission(AppPermissions.GroupsManage)]
     public async Task<IActionResult> Delete(Guid id)

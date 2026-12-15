@@ -13,11 +13,26 @@ public class CorrelationAndSecurityMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly ILogger<CorrelationAndSecurityMiddleware> _logger;
+    private readonly IConfiguration _config;
+    private readonly IHostEnvironment _env;
 
-    public CorrelationAndSecurityMiddleware(RequestDelegate next, ILogger<CorrelationAndSecurityMiddleware> logger)
+    private static readonly string[] ExemptApiPaths =
+    [
+        "/api/v1/auth/google/start",
+        "/api/v1/auth/google/callback",
+        "/api/v1/auth/verify-email"
+    ];
+
+    public CorrelationAndSecurityMiddleware(
+        RequestDelegate next,
+        ILogger<CorrelationAndSecurityMiddleware> logger,
+        IConfiguration config,
+        IHostEnvironment env)
     {
         _next = next;
         _logger = logger;
+        _config = config;
+        _env = env;
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -28,6 +43,23 @@ public class CorrelationAndSecurityMiddleware
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
         context.Response.Headers["X-Frame-Options"] = "DENY";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
+
+        var path = context.Request.Path.Value ?? string.Empty;
+        if (!_env.IsEnvironment("Testing")
+            && !HttpMethods.IsOptions(context.Request.Method)
+            && path.StartsWith("/api", StringComparison.OrdinalIgnoreCase)
+            && !ExemptApiPaths.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+        {
+            var expectedClient = _config["Security:AppClientId"] ?? "spliwisely-mobile-v1";
+            var actualClient = context.Request.Headers["X-App-Client"].FirstOrDefault();
+            if (!string.Equals(actualClient, expectedClient, StringComparison.Ordinal))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(
+                    ApiResponse<object>.Fail("Forbidden: unauthorized client.", correlationId: correlationId));
+                return;
+            }
+        }
 
         var sw = Stopwatch.StartNew();
         using (LogContext.PushProperty("CorrelationId", correlationId))

@@ -54,6 +54,10 @@ public class UsersController : ControllerBase
         user.FullName = req.FullName.Trim();
         user.DefaultCurrency = req.DefaultCurrency.ToUpperInvariant();
         user.AvatarUrl = req.AvatarUrl;
+        if (req.PhoneNumber != null)
+        {
+            user.PhoneNumber = string.IsNullOrWhiteSpace(req.PhoneNumber) ? null : req.PhoneNumber.Trim();
+        }
         user.UpdatedAt = DateTime.UtcNow;
         user.UpdatedBy = user.Id;
         await _userManager.UpdateAsync(user);

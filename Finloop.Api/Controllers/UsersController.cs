@@ -144,7 +144,7 @@ public class UsersController : ControllerBase
     {
         var uid = _currentUser.UserId!.Value;
         var rt = Request.Headers["X-Refresh-Token"].FirstOrDefault();
-        var currentHash = string.IsNullOrWhiteSpace(rt) ? null : CryptoHelper.Sha256(rt.Trim());
+        var currentHash = string.IsNullOrWhiteSpace(rt) ? null : Finloop.Infrastructure.Services.CryptoHelper.Sha256(rt.Trim());
         var now = DateTime.UtcNow;
         var sessions = await _db.RefreshTokens
             .Where(r => r.UserId == uid && r.RevokedAt == null && r.ExpiresAt > now)

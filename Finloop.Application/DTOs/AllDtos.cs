@@ -20,7 +20,7 @@ public record CreateRoleRequest(string Name, string Description);
 public record CreatePermissionRequest(string Code, string Module, string Description);
 public record AssignRoleRequest(Guid UserId, string RoleName);
 public record AssignPermissionsRequest(Guid RoleId, List<string> PermissionCodes);
-public record SessionDto(Guid Id, string DeviceInfo, string IpAddress, DateTime CreatedAt, DateTime ExpiresAt, bool IsActive);
+public record SessionDto(Guid Id, string DeviceInfo, string IpAddress, DateTime CreatedAt, DateTime ExpiresAt, bool IsActive, bool IsCurrent = false);
 
 public record ExpenseSplitDto(Guid UserId, long OwedPaise, long PaidPaise);
 public class CreateExpenseRequest

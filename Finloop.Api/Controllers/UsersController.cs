@@ -143,8 +143,22 @@ public class UsersController : ControllerBase
     public async Task<ActionResult<ApiResponse<List<SessionDto>>>> GetSessions()
     {
         var uid = _currentUser.UserId!.Value;
-        var sessions = await _db.RefreshTokens.Where(r => r.UserId == uid).OrderByDescending(r => r.CreatedAt).Take(20)
-            .Select(r => new SessionDto(r.Id, r.DeviceInfo, r.IpAddress, r.CreatedAt, r.ExpiresAt, r.RevokedAt == null && r.ExpiresAt > DateTime.UtcNow)).ToListAsync();
+        var rt = Request.Headers["X-Refresh-Token"].FirstOrDefault();
+        var currentHash = string.IsNullOrWhiteSpace(rt) ? null : CryptoHelper.Sha256(rt.Trim());
+        var now = DateTime.UtcNow;
+        var sessions = await _db.RefreshTokens
+            .Where(r => r.UserId == uid && r.RevokedAt == null && r.ExpiresAt > now)
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(20)
+            .Select(r => new SessionDto(
+                r.Id,
+                r.DeviceInfo,
+                r.IpAddress,
+                r.CreatedAt,
+                r.ExpiresAt,
+                true,
+                currentHash != null && r.TokenHash == currentHash))
+            .ToListAsync();
         return Ok(ApiResponse<List<SessionDto>>.Ok(sessions));
     }
 

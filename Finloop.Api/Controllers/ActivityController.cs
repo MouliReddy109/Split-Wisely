@@ -71,4 +71,18 @@ public class ActivityController : ControllerBase
         await _db.SaveChangesAsync();
         return Ok(ApiResponse<ActivityLog>.Ok(log, "Activity logged"));
     }
+
+    [HttpDelete("{id:guid}")]
+    [HasPermission(AppPermissions.ExpensesWrite)]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var log = await _db.ActivityLogs.FirstOrDefaultAsync(a => a.Id == id && a.UserId == uid);
+        if (log == null)
+            return NotFound(ApiResponse<object>.Fail("Activity log not found."));
+
+        _db.ActivityLogs.Remove(log);
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new { id }, "Activity removed"));
+    }
 }

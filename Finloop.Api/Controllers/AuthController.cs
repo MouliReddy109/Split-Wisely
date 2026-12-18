@@ -358,8 +358,32 @@ public class AuthController : ControllerBase
     private async Task<AuthTokensDto> BuildAuthResponseAsync(ApplicationUser user, string deviceInfo)
     {
         await EnsureDefaultEmailSettingsAsync(user.Id);
+        var normalizedDevice = (deviceInfo ?? string.Empty).Trim();
+        var hasAnyPriorLogin = await _db.RefreshTokens.AnyAsync(t => t.UserId == user.Id);
+        var hasKnownMatchingDevice = !string.IsNullOrWhiteSpace(normalizedDevice) &&
+            await _db.RefreshTokens.AnyAsync(t => t.UserId == user.Id && t.DeviceInfo == normalizedDevice);
+        var isNewDeviceLogin = hasAnyPriorLogin && !hasKnownMatchingDevice;
+
         var (accessToken, accessExp) = await _jwtService.GenerateAccessTokenAsync(user);
         var (rawRefresh, refreshEntity) = await _refreshService.IssueAsync(user, deviceInfo, _currentUser.IpAddress);
+
+        if (isNewDeviceLogin && !string.IsNullOrWhiteSpace(user.Email))
+        {
+            try
+            {
+                await _emailService.SendNewDeviceLoginAlertAsync(
+                    user.Email,
+                    user.FullName,
+                    normalizedDevice,
+                    _currentUser.IpAddress,
+                    DateTime.UtcNow);
+            }
+            catch
+            {
+                // Never block login if the email provider fails
+            }
+        }
+
         return new AuthTokensDto(accessToken, accessExp, rawRefresh, refreshEntity.ExpiresAt, await BuildUserProfileAsync(user));
     }
 

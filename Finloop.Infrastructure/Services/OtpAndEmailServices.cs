@@ -152,6 +152,18 @@ public class SmtpEmailService : IEmailService
         SendHtmlAsync(toEmail, "Security Alert: Password Changed",
             $"<p>Hi {WebUtility.HtmlEncode(fullName)}, your account password was recently changed. If this was not you, reset your password immediately.</p>");
 
+    public Task SendNewDeviceLoginAlertAsync(string toEmail, string fullName, string deviceInfo, string ipAddress, DateTime loginTimeUtc)
+    {
+        var safeName = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(fullName) ? "there" : fullName);
+        var safeDevice = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(deviceInfo) ? "Unknown device" : deviceInfo);
+        var safeIp = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(ipAddress) ? "Unknown IP" : ipAddress);
+        var timeLabel = WebUtility.HtmlEncode(loginTimeUtc.ToString("dd MMM yyyy, HH:mm 'UTC'"));
+        return SendHtmlAsync(
+            toEmail,
+            "Security Alert: New Device Sign-In",
+            $"<h2>Hi {safeName},</h2><p>Your Split Wisely account was just signed in from a new device:</p><ul><li><b>Device:</b> {safeDevice}</li><li><b>IP Address:</b> {safeIp}</li><li><b>Time:</b> {timeLabel}</li></ul><p>If this was you, no action is needed. If you do not recognize this sign-in, open Split Wisely &rarr; Account &rarr; Active Devices to log out other sessions and change your password immediately.</p>");
+    }
+
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private async Task SendHtmlAsync(string to, string subject, string htmlBody)

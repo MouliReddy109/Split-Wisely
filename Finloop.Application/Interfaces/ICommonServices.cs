@@ -22,6 +22,7 @@ public interface IEmailService
     Task SendForgotPasswordAsync(string toEmail, string fullName, string otpCode, string resetLink);
     Task SendPasswordResetConfirmationAsync(string toEmail, string fullName);
     Task SendPasswordChangedNotificationAsync(string toEmail, string fullName);
+    Task SendNewDeviceLoginAlertAsync(string toEmail, string fullName, string deviceInfo, string ipAddress, DateTime loginTimeUtc);
 }
 
 public interface IExpoPushService

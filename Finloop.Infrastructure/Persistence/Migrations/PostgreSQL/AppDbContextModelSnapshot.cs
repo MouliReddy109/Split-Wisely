@@ -48,6 +48,9 @@ namespace Finloop.Infrastructure.Persistence.Migrations.PostgreSQL
                     b.Property<Guid?>("GroupId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SettlementId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Subtitle")
                         .IsRequired()
                         .HasColumnType("text");

@@ -296,6 +296,31 @@ public class GroupsController : ControllerBase
             });
         }
         await _db.SaveChangesAsync();
+
+        var otherMemberIds = validMemberIds.Where(mId => mId != uid).ToList();
+        if (otherMemberIds.Count > 0)
+        {
+            var tokens = await _db.Users
+                .AsNoTracking()
+                .Where(u => otherMemberIds.Contains(u.Id) && u.ExpoPushToken != null)
+                .Select(u => u.ExpoPushToken!)
+                .ToListAsync();
+            if (tokens.Count > 0)
+            {
+                var actorName = await _db.Users
+                    .AsNoTracking()
+                    .Where(u => u.Id == uid)
+                    .Select(u => u.FullName ?? u.Email ?? "Someone")
+                    .FirstOrDefaultAsync() ?? "Someone";
+                await _expoPush.SendToUsersAsync(
+                    tokens,
+                    $"Added to {group.Name}",
+                    $"{actorName} added you to the group \"{group.Name}\".",
+                    "groups",
+                    new { route = $"/groups/{group.Id}" });
+            }
+        }
+
         return Ok(ApiResponse<object>.Ok(new
         {
             group.Id,
@@ -537,6 +562,29 @@ public class GroupsController : ControllerBase
             if (validUserIds.Count > 0)
             {
                 await _db.SaveChangesAsync();
+                var addedOtherIds = validUserIds.Where(mId => mId != uid).ToList();
+                if (addedOtherIds.Count > 0)
+                {
+                    var tokens = await _db.Users
+                        .AsNoTracking()
+                        .Where(u => addedOtherIds.Contains(u.Id) && u.ExpoPushToken != null)
+                        .Select(u => u.ExpoPushToken!)
+                        .ToListAsync();
+                    if (tokens.Count > 0)
+                    {
+                        var actorName = await _db.Users
+                            .AsNoTracking()
+                            .Where(u => u.Id == uid)
+                            .Select(u => u.FullName ?? u.Email ?? "Someone")
+                            .FirstOrDefaultAsync() ?? "Someone";
+                        await _expoPush.SendToUsersAsync(
+                            tokens,
+                            $"Added to {group.Name}",
+                            $"{actorName} added you to the group \"{group.Name}\".",
+                            "groups",
+                            new { route = $"/groups/{group.Id}" });
+                    }
+                }
             }
         }
 

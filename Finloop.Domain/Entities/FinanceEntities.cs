@@ -91,6 +91,7 @@ public class ActivityLog
     public Guid UserId { get; set; }
     public Guid? GroupId { get; set; }
     public Guid? ExpenseId { get; set; }
+    public Guid? SettlementId { get; set; }
     public string Action { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Subtitle { get; set; } = string.Empty;

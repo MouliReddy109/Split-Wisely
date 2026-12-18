@@ -140,6 +140,7 @@ public class SettlementsController : ControllerBase
         {
             UserId = uid,
             GroupId = req.GroupId,
+            SettlementId = settlement.Id,
             Action = "settlement_added",
             Title = "Sent settlement for approval",
             Subtitle = subtitle,
@@ -152,6 +153,7 @@ public class SettlementsController : ControllerBase
         {
             UserId = approverId,
             GroupId = req.GroupId,
+            SettlementId = settlement.Id,
             Action = "settlement_added",
             Title = "Settlement pending approval",
             Subtitle = string.IsNullOrWhiteSpace(groupName)
@@ -236,19 +238,38 @@ public class SettlementsController : ControllerBase
         var action = approve ? "settlement_approved" : "settlement_rejected";
         var actionLabel = approve ? "approved" : "rejected";
 
-        _db.ActivityLogs.Add(new ActivityLog
+        var existingLogs = await _db.ActivityLogs
+            .Where(a => a.SettlementId == settlement.Id)
+            .ToListAsync();
+
+        var approverTitle = approve ? "Approved settlement" : "Rejected settlement";
+        var approverSubtitle = string.IsNullOrWhiteSpace(groupName)
+            ? $"You {actionLabel} settlement via {settlement.Method}"
+            : $"You {actionLabel} settlement in {groupName} via {settlement.Method}";
+
+        var approverLog = existingLogs.FirstOrDefault(a => a.UserId == uid);
+        if (approverLog != null)
         {
-            UserId = uid,
-            GroupId = settlement.GroupId,
-            Action = action,
-            Title = approve ? "Approved settlement" : "Rejected settlement",
-            Subtitle = string.IsNullOrWhiteSpace(groupName)
-                ? $"You {actionLabel} settlement via {settlement.Method}"
-                : $"You {actionLabel} settlement in {groupName} via {settlement.Method}",
-            AmountPaise = settlement.AmountPaise,
-            Currency = settlement.Currency,
-            CreatedAt = DateTime.UtcNow,
-        });
+            approverLog.Action = action;
+            approverLog.Title = approverTitle;
+            approverLog.Subtitle = approverSubtitle;
+            approverLog.CreatedAt = DateTime.UtcNow;
+        }
+        else
+        {
+            _db.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = uid,
+                GroupId = settlement.GroupId,
+                SettlementId = settlement.Id,
+                Action = action,
+                Title = approverTitle,
+                Subtitle = approverSubtitle,
+                AmountPaise = settlement.AmountPaise,
+                Currency = settlement.Currency,
+                CreatedAt = DateTime.UtcNow,
+            });
+        }
 
         var notifyTargetId = settlement.CreatedByUserId != Guid.Empty
             ? settlement.CreatedByUserId
@@ -256,19 +277,34 @@ public class SettlementsController : ControllerBase
 
         if (notifyTargetId != Guid.Empty && notifyTargetId != uid)
         {
-            _db.ActivityLogs.Add(new ActivityLog
+            var senderTitle = approve ? "Settlement approved" : "Settlement rejected";
+            var senderSubtitle = string.IsNullOrWhiteSpace(groupName)
+                ? $"{actorName} {actionLabel} your settlement via {settlement.Method}"
+                : $"{actorName} {actionLabel} your settlement in {groupName} via {settlement.Method}";
+
+            var senderLog = existingLogs.FirstOrDefault(a => a.UserId == notifyTargetId);
+            if (senderLog != null)
             {
-                UserId = notifyTargetId,
-                GroupId = settlement.GroupId,
-                Action = action,
-                Title = approve ? "Settlement approved" : "Settlement rejected",
-                Subtitle = string.IsNullOrWhiteSpace(groupName)
-                    ? $"{actorName} {actionLabel} your settlement via {settlement.Method}"
-                    : $"{actorName} {actionLabel} your settlement in {groupName} via {settlement.Method}",
-                AmountPaise = settlement.AmountPaise,
-                Currency = settlement.Currency,
-                CreatedAt = DateTime.UtcNow,
-            });
+                senderLog.Action = action;
+                senderLog.Title = senderTitle;
+                senderLog.Subtitle = senderSubtitle;
+                senderLog.CreatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                _db.ActivityLogs.Add(new ActivityLog
+                {
+                    UserId = notifyTargetId,
+                    GroupId = settlement.GroupId,
+                    SettlementId = settlement.Id,
+                    Action = action,
+                    Title = senderTitle,
+                    Subtitle = senderSubtitle,
+                    AmountPaise = settlement.AmountPaise,
+                    Currency = settlement.Currency,
+                    CreatedAt = DateTime.UtcNow,
+                });
+            }
         }
 
         await _db.SaveChangesAsync();

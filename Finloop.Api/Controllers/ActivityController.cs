@@ -1,4 +1,4 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using Finloop.Api.Authorization;
 using Finloop.Application.Common;
 using Finloop.Application.Interfaces;

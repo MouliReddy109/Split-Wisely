@@ -77,6 +77,11 @@ public class Settlement : BaseAuditableEntity
     public Guid ToUserId { get; set; }
     public long AmountPaise { get; set; }
     public string Currency { get; set; } = "INR";
+    public string Method { get; set; } = "UPI";
+    public string Status { get; set; } = "pending";
+    public Guid CreatedByUserId { get; set; }
+    public Guid? ReviewedByUserId { get; set; }
+    public DateTime? ReviewedAt { get; set; }
     public DateTime SettledAt { get; set; } = DateTime.UtcNow;
 }
 

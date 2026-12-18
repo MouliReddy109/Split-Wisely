@@ -1,0 +1,302 @@
+using Asp.Versioning;
+using Finloop.Api.Authorization;
+using Finloop.Application.Common;
+using Finloop.Application.Interfaces;
+using Finloop.Domain.Constants;
+using Finloop.Domain.Entities;
+using Finloop.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Finloop.Api.Controllers;
+
+public record CreateSettlementRequest(
+    Guid? GroupId,
+    Guid FromUserId,
+    Guid ToUserId,
+    long AmountPaise,
+    string Currency = "INR",
+    string Method = "UPI"
+);
+
+[Authorize]
+[ApiController]
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/[controller]")]
+public class SettlementsController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly ICurrentUserService _currentUser;
+    private readonly IExpoPushService _expoPush;
+
+    public SettlementsController(
+        AppDbContext db,
+        ICurrentUserService currentUser,
+        IExpoPushService expoPush)
+    {
+        _db = db;
+        _currentUser = currentUser;
+        _expoPush = expoPush;
+    }
+
+    [HttpGet]
+    [HasPermission(AppPermissions.ExpensesRead)]
+    public async Task<ActionResult<ApiResponse<List<Settlement>>>> GetAll([FromQuery] Guid? groupId)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var memberGroupIds = await _db.GroupMembers
+            .AsNoTracking()
+            .Where(gm => gm.UserId == uid)
+            .Select(gm => gm.GroupId)
+            .ToListAsync();
+
+        var q = _db.Settlements
+            .AsNoTracking()
+            .Where(s =>
+                s.FromUserId == uid ||
+                s.ToUserId == uid ||
+                s.CreatedByUserId == uid ||
+                (s.GroupId.HasValue && memberGroupIds.Contains(s.GroupId.Value)));
+
+        if (groupId.HasValue)
+            q = q.Where(s => s.GroupId == groupId.Value);
+
+        var items = await q
+            .OrderByDescending(s => s.SettledAt)
+            .ToListAsync();
+
+        return Ok(ApiResponse<List<Settlement>>.Ok(items));
+    }
+
+    [HttpPost]
+    [HasPermission(AppPermissions.ExpensesWrite)]
+    public async Task<ActionResult<ApiResponse<Settlement>>> Create([FromBody] CreateSettlementRequest req)
+    {
+        var uid = _currentUser.UserId!.Value;
+
+        if (req.FromUserId == Guid.Empty || req.ToUserId == Guid.Empty || req.FromUserId == req.ToUserId)
+            return BadRequest(ApiResponse<Settlement>.Fail("Valid distinct FromUserId and ToUserId are required."));
+
+        if (req.AmountPaise <= 0)
+            return BadRequest(ApiResponse<Settlement>.Fail("Settlement amount must be greater than zero."));
+
+        if (uid != req.FromUserId && uid != req.ToUserId)
+            return BadRequest(ApiResponse<Settlement>.Fail("You can only record a settlement involving yourself."));
+
+        string? groupName = null;
+        if (req.GroupId.HasValue)
+        {
+            var group = await _db.Groups
+                .Include(g => g.Members)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(g => g.Id == req.GroupId.Value);
+
+            if (group == null)
+                return NotFound(ApiResponse<Settlement>.Fail("Group not found."));
+
+            if (!group.Members.Any(m => m.UserId == uid))
+                return Forbid();
+
+            groupName = group.Name;
+        }
+
+        var method = (req.Method ?? "UPI").Trim().ToUpperInvariant();
+        if (method != "UPI" && method != "CASH" && method != "BANK")
+            method = "UPI";
+
+        var currency = string.IsNullOrWhiteSpace(req.Currency)
+            ? "INR"
+            : req.Currency.Trim().ToUpperInvariant();
+
+        var settlement = new Settlement
+        {
+            GroupId = req.GroupId,
+            FromUserId = req.FromUserId,
+            ToUserId = req.ToUserId,
+            AmountPaise = req.AmountPaise,
+            Currency = currency,
+            Method = method,
+            Status = "pending",
+            CreatedByUserId = uid,
+            SettledAt = DateTime.UtcNow,
+        };
+
+        _db.Settlements.Add(settlement);
+
+        var approverId = req.FromUserId == uid ? req.ToUserId : req.FromUserId;
+        var userNames = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == uid || u.Id == approverId)
+            .ToDictionaryAsync(u => u.Id, u => u.FullName ?? u.Email ?? "Member");
+
+        var actorName = userNames.TryGetValue(uid, out var an) ? an : "Member";
+        var approverName = userNames.TryGetValue(approverId, out var apn) ? apn : "Member";
+        var subtitle = string.IsNullOrWhiteSpace(groupName)
+            ? $"Sent to {approverName} for approval via {method}"
+            : $"Sent in {groupName} to {approverName} for approval via {method}";
+
+        _db.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = uid,
+            GroupId = req.GroupId,
+            Action = "settlement_added",
+            Title = "Sent settlement for approval",
+            Subtitle = subtitle,
+            AmountPaise = req.AmountPaise,
+            Currency = currency,
+            CreatedAt = DateTime.UtcNow,
+        });
+
+        _db.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = approverId,
+            GroupId = req.GroupId,
+            Action = "settlement_added",
+            Title = "Settlement pending approval",
+            Subtitle = string.IsNullOrWhiteSpace(groupName)
+                ? $"{actorName} sent a settlement via {method}"
+                : $"{actorName} sent a settlement in {groupName} via {method}",
+            AmountPaise = req.AmountPaise,
+            Currency = currency,
+            CreatedAt = DateTime.UtcNow,
+        });
+
+        await _db.SaveChangesAsync();
+
+        var approverToken = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == approverId && u.ExpoPushToken != null)
+            .Select(u => u.ExpoPushToken)
+            .FirstOrDefaultAsync();
+
+        if (!string.IsNullOrWhiteSpace(approverToken))
+        {
+            var major = (req.AmountPaise / 100m).ToString("0.##");
+            var title = string.IsNullOrWhiteSpace(groupName)
+                ? "Settlement approval needed"
+                : $"Settlement approval in {groupName}";
+            var body = $"{actorName} sent a {currency} {major} settlement via {method} for your approval.";
+            await _expoPush.SendToUsersAsync(
+                new[] { approverToken },
+                title,
+                body,
+                "expenses",
+                new { route = req.GroupId.HasValue ? $"/groups/{req.GroupId.Value}" : "/(tabs)/activity" });
+        }
+
+        return Ok(ApiResponse<Settlement>.Ok(settlement, "Settlement sent for approval"));
+    }
+
+    [HttpPost("{id:guid}/approve")]
+    [HasPermission(AppPermissions.ExpensesWrite)]
+    public Task<ActionResult<ApiResponse<Settlement>>> Approve(Guid id) =>
+        ReviewSettlementAsync(id, approve: true);
+
+    [HttpPost("{id:guid}/reject")]
+    [HasPermission(AppPermissions.ExpensesWrite)]
+    public Task<ActionResult<ApiResponse<Settlement>>> Reject(Guid id) =>
+        ReviewSettlementAsync(id, approve: false);
+
+    private async Task<ActionResult<ApiResponse<Settlement>>> ReviewSettlementAsync(Guid id, bool approve)
+    {
+        var uid = _currentUser.UserId!.Value;
+        var settlement = await _db.Settlements.FirstOrDefaultAsync(s => s.Id == id);
+        if (settlement == null)
+            return NotFound(ApiResponse<Settlement>.Fail("Settlement not found."));
+
+        var isParty = uid == settlement.FromUserId || uid == settlement.ToUserId;
+        var isCreator = settlement.CreatedByUserId != Guid.Empty && uid == settlement.CreatedByUserId;
+        if (!isParty || isCreator)
+            return BadRequest(ApiResponse<Settlement>.Fail("Only the other member can approve or reject this settlement."));
+
+        if (!string.Equals(settlement.Status, "pending", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(ApiResponse<Settlement>.Fail($"Settlement is already {settlement.Status}."));
+
+        settlement.Status = approve ? "approved" : "rejected";
+        settlement.ReviewedByUserId = uid;
+        settlement.ReviewedAt = DateTime.UtcNow;
+
+        string? groupName = null;
+        if (settlement.GroupId.HasValue)
+        {
+            groupName = await _db.Groups
+                .AsNoTracking()
+                .Where(g => g.Id == settlement.GroupId.Value)
+                .Select(g => g.Name)
+                .FirstOrDefaultAsync();
+        }
+
+        var actorName = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == uid)
+            .Select(u => u.FullName ?? u.Email ?? "Member")
+            .FirstOrDefaultAsync() ?? "Member";
+
+        var action = approve ? "settlement_approved" : "settlement_rejected";
+        var actionLabel = approve ? "approved" : "rejected";
+
+        _db.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = uid,
+            GroupId = settlement.GroupId,
+            Action = action,
+            Title = approve ? "Approved settlement" : "Rejected settlement",
+            Subtitle = string.IsNullOrWhiteSpace(groupName)
+                ? $"You {actionLabel} settlement via {settlement.Method}"
+                : $"You {actionLabel} settlement in {groupName} via {settlement.Method}",
+            AmountPaise = settlement.AmountPaise,
+            Currency = settlement.Currency,
+            CreatedAt = DateTime.UtcNow,
+        });
+
+        var notifyTargetId = settlement.CreatedByUserId != Guid.Empty
+            ? settlement.CreatedByUserId
+            : (uid == settlement.ToUserId ? settlement.FromUserId : settlement.ToUserId);
+
+        if (notifyTargetId != Guid.Empty && notifyTargetId != uid)
+        {
+            _db.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = notifyTargetId,
+                GroupId = settlement.GroupId,
+                Action = action,
+                Title = approve ? "Settlement approved" : "Settlement rejected",
+                Subtitle = string.IsNullOrWhiteSpace(groupName)
+                    ? $"{actorName} {actionLabel} your settlement via {settlement.Method}"
+                    : $"{actorName} {actionLabel} your settlement in {groupName} via {settlement.Method}",
+                AmountPaise = settlement.AmountPaise,
+                Currency = settlement.Currency,
+                CreatedAt = DateTime.UtcNow,
+            });
+        }
+
+        await _db.SaveChangesAsync();
+
+        if (notifyTargetId != Guid.Empty && notifyTargetId != uid)
+        {
+            var targetToken = await _db.Users
+                .AsNoTracking()
+                .Where(u => u.Id == notifyTargetId && u.ExpoPushToken != null)
+                .Select(u => u.ExpoPushToken)
+                .FirstOrDefaultAsync();
+
+            if (!string.IsNullOrWhiteSpace(targetToken))
+            {
+                var major = (settlement.AmountPaise / 100m).ToString("0.##");
+                var title = string.IsNullOrWhiteSpace(groupName)
+                    ? $"Settlement {actionLabel}"
+                    : $"Settlement {actionLabel} in {groupName}";
+                var body = $"{actorName} {actionLabel} your {settlement.Currency} {major} settlement.";
+                await _expoPush.SendToUsersAsync(
+                    new[] { targetToken },
+                    title,
+                    body,
+                    "expenses",
+                    new { route = settlement.GroupId.HasValue ? $"/groups/{settlement.GroupId.Value}" : "/(tabs)/activity" });
+            }
+        }
+
+        return Ok(ApiResponse<Settlement>.Ok(settlement, $"Settlement {actionLabel}"));
+    }
+}
